@@ -177,3 +177,46 @@ def test_keyframe_window():
     assert keyframe_window(4703, 958, -2000) == 1.0
     assert keyframe_window(600, 600, 900) == 0.0
     assert keyframe_window(None, 600, 0) is None
+
+
+def _index_dup(**kw):
+    return PairEvidence(overlap={"kind": "duplicate", "shared_s": 1500.0, "cover_a": 0.83, "cover_b": 1.0}, **kw)
+
+
+def _index_contained(**kw):
+    return PairEvidence(overlap={"kind": "contained", "shared_s": 900.0, "cover_a": 1.0, "cover_b": 0.3}, **kw)
+
+
+# 8x8 dHash distances of 64 at 4 points of the aligned overlap, measured in production 2026-12-04
+@pytest.mark.parametrize("ev, want", [
+    # one DJ track under different footage (owner-confirmed false card #117560): the picture overrules the audio
+    (_index_dup(ber=0.042, frame_dist=[24, 34, 22, 24]), "different"),
+    (_index_dup(ber=0.03, frame_dist=[23, 26, 26, 17]), "different"),          # 124848
+    (_index_contained(ber=0.1, frame_dist=[19, 26, 27, 20]), "different"),     # 118096
+    (PairEvidence(ber=0.05, frame_dist=[18, 29, 16, 30]), "different"),        # 124860, no index overlap
+    # a 4:3 original against its zoom-cropped upscale: grey, so a person looks
+    (_index_dup(ber=0.025, frame_dist=[16, 19, 21, 19]), "review"),
+    (PairEvidence(ber=0.5, sprite=STRONG, frame_dist=[16, 19, 21, 19]), "review"),   # would be language_variant
+    # real copies keep their class
+    (_index_contained(ber=0.1, frame_dist=[0, 3, 2, 3]), "contained"),         # 117503
+    (_index_dup(ber=0.1, frame_dist=[6, 11, 6, 8]), "duplicate"),              # 124627
+    # too few points say nothing
+    (_index_dup(ber=0.042, frame_dist=[24, 34]), "duplicate"),
+    (_index_dup(ber=0.042, frame_dist=[]), "duplicate"),
+])
+def test_frame_check(ev, want):
+    assert pair_class(ev, A, B) == want
+
+
+def test_frame_check_review_keeps_mislabel_out():
+    other = scene("2", ["p1"], [(SDB, "x")])
+    assert pair_class(_index_dup(ber=0.45), A, other) == "mislabel"
+    assert pair_class(_index_dup(ber=0.45, frame_dist=[16, 19, 21, 19]), A, other) == "review"
+
+
+def test_matching_frames_are_strong_picture_evidence():
+    # grey audio with no other picture: a review, unless the frames match
+    assert verdict(PairEvidence(ber=0.25)) == "REVIEW"
+    assert verdict(PairEvidence(ber=0.25, frame_dist=[1, 6, 1, 1])) == "SAME"
+    assert pair_class(PairEvidence(ber=0.25, frame_dist=[1, 6, 1, 1]), A, B) == "duplicate"
+    assert verdict(PairEvidence(ber=0.25, frame_dist=[1, 6])) == "REVIEW"

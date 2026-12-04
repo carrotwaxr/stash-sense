@@ -125,3 +125,9 @@ def test_classify(rows, da, db, kind):
 def test_classify_counts_repeated_pieces_once():
     c = match.classify([(0, 600, 0, 600, 0.0), (0, 600, 10, 610, 0.1)], 600, 610)
     assert c["cover_a"] == 1.0 and c["shared_s"] == 600
+
+
+def test_classify_gives_the_longest_piece_alignment():
+    c = match.classify([(10, 40, 112.3, 142.3, 0.1), (100, 700, 201.46, 801.46, 0.05)], 800, 900)
+    assert c["offset_s"] == 101.5     # b time = a time + offset, from the longest piece
+    assert c["span_a"] == [100, 700] and c["span_b"] == [201.46, 801.46]

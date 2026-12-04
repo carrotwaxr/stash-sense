@@ -142,6 +142,19 @@ async def test_index_pair_orientation_follows_scene_order(stash, tmp_path):
     assert c.overlap["cover_a"] == 0.1 and c.overlap["cover_b"] == 1.0
 
 
+async def test_index_pair_alignment_flips_with_the_pair(stash, tmp_path):
+    f_short = stash.add_file("/lib/s.mp4", 100, duration=600.0, oshash="h-s")
+    f_long = stash.add_file("/lib/l.mp4", 200, duration=6000.0, oshash="h-l")
+    s_long = stash.add_scene(f_long, title="l")
+    stash.add_scene(f_short, title="s")
+    # stored as the short file (a) at 0-600 inside the long one (b) at 1000-1600; b time = a time + offset_s
+    store, _ = _index(tmp_path, stash, [(f_short, f_long, 0, 600, 1000, 1600)])
+    c = _only(await candidates.generate(stash, store, set()))
+    assert c.scene_a == s_long and c.file_a == "h-l"
+    assert c.overlap["offset_s"] == -1000.0
+    assert c.overlap["span_a"] == [1000, 1600] and c.overlap["span_b"] == [0, 600]
+
+
 async def test_index_pair_within_one_scene_is_a_file_pair(stash, tmp_path):
     f1 = stash.add_file("/lib/p1.mp4", 100, oshash="o1")
     f2 = stash.add_file("/lib/p2.mp4", 200, oshash="o2")

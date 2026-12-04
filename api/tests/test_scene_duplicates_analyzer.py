@@ -12,7 +12,7 @@ from analyzers.scene_duplicates import SceneDuplicatesAnalyzer
 from content_fingerprint import AUDIO_ALGO, AUDIO_ALGO_VERSION, VIDEO_ALGO, VIDEO_ALGO_VERSION
 from content_fingerprint.store import ContentFpStore
 from curation_settings import CurationSettings, Exclusion, ExclusionUnavailable
-from duplicates import audio, health, sprites
+from duplicates import audio, frames, health, sprites
 from recommendations_db import RecommendationsDB
 from tests.fake_stash import FakeStash
 
@@ -521,3 +521,100 @@ def test_nothing_to_change():
     assert "split" in _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), split)
     assert _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), idle) is None
     assert _nothing_to_change(NS(cls="mislabel", scene_ids=["1", "2"]), split) is None
+
+
+# ---------------- frame check ----------------
+
+@pytest.fixture
+def frame_check(tmp_path, monkeypatch, health_calls):
+    """Every Stash path maps to a file on disk (unless listed in ``missing``); the frame check returns ``dist``."""
+    root = tmp_path / "media"
+    state = {"dist": [], "calls": [], "missing": set()}
+
+    class Lib:
+        def to_local(self, p):
+            local = root / p.lstrip("/")
+            if p not in state["missing"]:
+                local.parent.mkdir(parents=True, exist_ok=True)
+                local.touch()
+            return str(local)
+
+    async def fake(path_a, path_b, span_a, offset_s, **kw):
+        state["calls"].append((path_a, path_b, list(span_a), offset_s))
+        return list(state["dist"])
+
+    monkeypatch.setattr(media_library, "get_media_library", lambda: Lib())
+    monkeypatch.setattr(frames, "frame_distances", fake)
+    return state
+
+
+def _dense_keyframes(world, same):
+    """About one keyframe a second in both files, the same hashes or unrelated ones."""
+    rng = np.random.default_rng(8)
+    times = list(range(0, 600))
+    ha = rng.integers(0, 2 ** 63, len(times))
+    _keyframes(world, "a", times, ha)
+    _keyframes(world, "b", times, ha if same else rng.integers(0, 2 ** 63, len(times)))
+
+
+async def test_different_footage_under_one_soundtrack_makes_no_card(stash, db, world, frame_check):
+    """One DJ track under different footage: the audio matches, the keyframes don't, the frames are far apart."""
+    world.scene("a", 1)
+    world.scene("b", 1)
+    _dense_keyframes(world, same=False)
+    frame_check["dist"] = [24, 34, 22, 24]
+    analyzer, _ = await run(stash, db)
+    assert recs(db) == []
+    assert analyzer.stats["frame_checks"] == 1 and analyzer.stats["frame_vetoes"] == 1
+    # aligned by the head audio: offset 0, the whole of both 600 s files
+    [(pa, pb, span, off)] = frame_check["calls"]
+    assert pa.endswith("/lib/a.mp4") and pb.endswith("/lib/b.mp4") and span == [0.0, 600.0] and off == 0.0
+
+
+async def test_matching_frames_keep_the_card(stash, db, world, frame_check):
+    world.scene("a", 1)
+    world.scene("b", 1)
+    _dense_keyframes(world, same=False)
+    frame_check["dist"] = [1, 6, 1, 1]
+    analyzer, _ = await run(stash, db)
+    [rec] = recs(db)
+    assert rec.details["cls"] == "duplicate"
+    assert rec.details["pairs"][0]["evidence"]["frame_dist"] == [1, 6, 1, 1]
+    assert analyzer.stats["frame_checks"] == 1 and analyzer.stats["frame_vetoes"] == 0
+
+
+async def test_frame_check_is_skipped_when_keyframes_confirm(stash, db, world, frame_check):
+    world.scene("a", 1)
+    world.scene("b", 1)
+    _dense_keyframes(world, same=True)
+    frame_check["dist"] = [24, 34, 22, 24]
+    analyzer, _ = await run(stash, db)
+    assert frame_check["calls"] == [] and analyzer.stats["frame_checks"] == 0
+    [rec] = recs(db)
+    assert rec.details["cls"] == "duplicate"
+
+
+async def test_frame_check_is_skipped_when_a_file_is_missing(stash, db, world, frame_check):
+    world.scene("a", 1)
+    world.scene("b", 1)
+    frame_check["missing"].add("/lib/b.mp4")
+    frame_check["dist"] = [24, 34, 22, 24]
+    await run(stash, db)
+    assert frame_check["calls"] == []
+    assert len(recs(db)) == 1
+
+
+async def test_frame_check_uses_the_index_alignment(stash, db, world, frame_check):
+    world.scene("a", 1)
+    world.scene("b", 1)
+    store = ContentFpStore(world.path)
+    try:
+        ida, idb = store.upsert_file("h-a", 1001), store.upsert_file("h-b", 1001)
+        store.put_overlaps(AUDIO_ALGO_VERSION, [(ida, idb, 2.0, 590.0, 12.0, 600.0, 0.05)])
+    finally:
+        store.close()
+    frame_check["dist"] = [16, 19, 21, 19]
+    analyzer, _ = await run(stash, db)
+    assert frame_check["calls"][0][2:] == ([2.0, 590.0], 10.0)
+    [rec] = recs(db)
+    assert rec.details["cls"] == "review" and analyzer.stats["frame_reviews"] == 1

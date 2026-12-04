@@ -57,6 +57,8 @@ A pair that shows no evidence at all, because none of the three could be compute
 
 The audio check compares only the first 5 minutes of each file. When the Content Index has matched most of a file's audio against the other file, the index decides. The first 5 minutes of a full movie are another scene, so they can't overrule it.
 
+Two different scenes can share a soundtrack, such as one DJ track under different footage. So a pair that matches on audio alone gets a frame check before it becomes a card. The job lines the two files up by the audio offset and compares single frames at 4 points, after cropping black bars. Copies of one scene look nearly identical there. When the frames clearly differ, the pair is dropped as different. When they are only somewhat alike, as with a cropped upscale, the card asks you to review it. The check is skipped when keyframes or sprites already show the same picture.
+
 ## The classes
 
 Every card has a class. The class decides what the card offers and what accept does.
