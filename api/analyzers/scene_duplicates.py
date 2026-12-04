@@ -275,6 +275,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
             if not scene:
                 return None
             scenes.append(scene)
+        upscale = excl.settings.upscale_rules
         # the same keys as review.duplicates, so the suggestion names the files the card does
         files: list[tuple[_File, keeper.FileFeatures]] = []
         seen_ids: set[str] = set()
@@ -284,7 +285,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
                 if str(f["id"]) in seen_ids:
                     continue
                 seen_ids.add(str(f["id"]))
-                feat = keeper.FileFeatures.from_stash_file(f)
+                feat = keeper.FileFeatures.from_stash_file(f, upscale)
                 key = feat.key or f"id:{f['id']}"
                 if key in used:
                     key = f"{key}@{f['id']}"
@@ -304,7 +305,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         attempted: set[str] = set()
         while True:
             sug = keeper.suggest([feat for _, feat in files], kind=kind, health=status,
-                                 disfavored_codecs=codecs, disfavored_containers=containers)
+                                 disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale)
             todo = [(f, feat) for f, feat in files
                     if feat.key in sug.keep and feat.key not in status and feat.key not in attempted]
             if not todo or self.is_stop_requested():

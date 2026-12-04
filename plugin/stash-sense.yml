@@ -47,6 +47,18 @@ settings:
     displayName: Disfavored containers
     description: Comma-separated lowercase container names (e.g. wmv). Tie-breakers when picking a keeper, and a file in a disfavored container raises the quality "format" flag. Easiest to edit in Stash Sense > Settings > Curation.
     type: STRING
+  upscalePolicy:
+    displayName: Upscale handling
+    description: How duplicate detection treats an AI upscale. none (the default) treats it as any other copy; keep_original always keeps the original over it; keep_both keeps the best original and the best upscale. Easiest to edit in Stash Sense > Settings > Curation.
+    type: STRING
+  upscalePatterns:
+    displayName: Upscale name patterns
+    description: Comma-separated, case-insensitive regex patterns that mark a file as an AI upscale. A pattern with a / is matched against the whole path, the others against the file name. Empty means the defaults. Easiest to edit in Stash Sense > Settings > Curation.
+    type: STRING
+  upscaleCodecGuess:
+    displayName: Guess upscales from codec and size
+    description: When on, an av1 file with clearly more pixels than its non-av1 copies, or larger than all of them, counts as an upscale. Off by default.
+    type: BOOLEAN
   qualityReportOnly:
     displayName: Quality flags - report only
     description: When on (the default), quality flags are only reported on review cards and accepting one changes nothing. Turn off to let accepted cards add scenes to the groups below.

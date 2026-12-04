@@ -215,6 +215,22 @@
     { key: 'qualityGroupFormat', label: 'Format group ID' },
   ];
 
+  // AI upscales in duplicate detection (#130). Keep in step with api/duplicates/keeper.py.
+  const UPSCALE_POLICIES = [
+    { value: 'none', label: 'No special treatment (an upscale is just another copy)' },
+    { value: 'keep_original', label: 'Keep the original (an upscale always loses to it)' },
+    { value: 'keep_both', label: 'Keep the best original and the best upscale' },
+  ];
+  const DEFAULT_UPSCALE_PATTERNS = [
+    'upscal', 'topaz', 'tvai', 'starlight', 'proteus', '\\bai[ -]?enhanced', '_\\d{3,4}p_\\d{8}',
+    '_scale_\\d+(\\.\\d+)?x', '^(?!.*/originals).*/upscaled/',
+  ].join(', ');
+
+  // The codec guess is off unless the stored value says on (missing means off).
+  function isOn(value) {
+    return value === true || ['true', '1', 'yes', 'on'].includes(String(value).trim().toLowerCase());
+  }
+
   // Report-only is on unless the stored value says off (missing means on).
   function isQualityOff(value) {
     return value === false || ['false', '0', 'no', 'off'].includes(String(value).trim().toLowerCase());
@@ -518,6 +534,44 @@
     formatRow.appendChild(formatGrid);
     body.appendChild(formatRow);
 
+    // AI upscales (duplicate detection)
+    const upscaleRow = SS.createElement('div', { className: 'ss-setting-row-vertical' });
+    upscaleRow.appendChild(SS.createElement('label', {
+      className: 'ss-setting-label', textContent: 'AI upscales',
+    }));
+    upscaleRow.appendChild(SS.createElement('span', {
+      className: 'ss-setting-desc',
+      textContent: 'How duplicate detection treats an AI upscale of a file you also have. Name patterns are comma-separated, case-insensitive regular expressions: a pattern with a / is matched against the whole path, the others against the file name. A pattern that is not a valid regex is matched as plain text. Empty means the defaults.',
+    }));
+    const upscaleGrid = SS.createElement('div', { className: 'ss-picker-grid' });
+    const policySelect = SS.createElement('select', { className: 'ss-select' });
+    const storedPolicy = String(config.upscalePolicy || '').trim().toLowerCase();
+    const policy = UPSCALE_POLICIES.some(p => p.value === storedPolicy) ? storedPolicy : 'none';
+    for (const p of UPSCALE_POLICIES) {
+      const opt = SS.createElement('option', { attrs: { value: p.value }, textContent: p.label });
+      if (p.value === policy) opt.selected = true;
+      policySelect.appendChild(opt);
+    }
+    const patternsInput = SS.createElement('input', {
+      className: 'ss-text-input',
+      attrs: { type: 'text', value: String(config.upscalePatterns || '').trim() || DEFAULT_UPSCALE_PATTERNS },
+    });
+    for (const [label, input] of [['Upscale handling', policySelect], ['Upscale name patterns', patternsInput]]) {
+      const cell = SS.createElement('div', { className: 'ss-picker' });
+      cell.appendChild(SS.createElement('label', { className: 'ss-setting-label', textContent: label }));
+      cell.appendChild(input);
+      upscaleGrid.appendChild(cell);
+    }
+    upscaleRow.appendChild(upscaleGrid);
+    const codecGuessInput = SS.createElement('input', { attrs: { type: 'checkbox' } });
+    codecGuessInput.checked = isOn(config.upscaleCodecGuess);
+    upscaleRow.appendChild(SS.createElement('label', {
+      className: 'ss-setting-label',
+      children: [codecGuessInput, document.createTextNode(
+        ' Guess upscales from codec and size (an av1 file with clearly more pixels than its other copies, or larger than all of them)')],
+    }));
+    body.appendChild(upscaleRow);
+
     // Quality flags
     const qualityRow = SS.createElement('div', { className: 'ss-setting-row-vertical' });
     qualityRow.appendChild(SS.createElement('label', {
@@ -595,6 +649,11 @@
         }
         merged.disfavoredVideoCodecs = parseNameList(codecInput.value).join(',');
         merged.disfavoredContainers = parseNameList(containerInput.value).join(',');
+        merged.upscalePolicy = policySelect.value;
+        // blank stores "the defaults", so a later release's new default patterns still reach this library
+        const patterns = patternsInput.value.trim();
+        merged.upscalePatterns = patterns === DEFAULT_UPSCALE_PATTERNS ? '' : patterns;
+        merged.upscaleCodecGuess = codecGuessInput.checked;
         merged.qualityReportOnly = reportOnlyInput.checked;
         for (const g of QUALITY_GROUP_FIELDS) {
           merged[g.key] = parseIdList(qualityGroupInputs[g.key].value).slice(0, 1).join(',');
@@ -608,6 +667,7 @@
         );
         codecInput.value = merged.disfavoredVideoCodecs;
         containerInput.value = merged.disfavoredContainers;
+        patternsInput.value = merged.upscalePatterns || DEFAULT_UPSCALE_PATTERNS;
       } catch (e) {
         setStatus(`Save failed: ${e.message}`, 'error');
         saveBtn.disabled = false;

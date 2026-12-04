@@ -1,6 +1,6 @@
 # Curation Settings
 
-Two settings apply to every Stash Sense curation feature: an exclusion list of content nothing may touch, and the video formats you would rather not keep. Both are stored in Stash itself, so other tools can read them too.
+These settings apply to the Stash Sense curation features: an exclusion list of content nothing may touch, the video formats you would rather not keep, and how duplicate detection treats AI upscales. They are stored in Stash itself, so other tools can read them too.
 
 Edit them in **Stash Sense > Settings > Curation**.
 
@@ -32,6 +32,38 @@ Two comma-separated lists: **video codecs** as Stash reports them (for example `
 
 They are taste, not quality. When Stash Sense suggests which of a scene's files to keep, a better file still wins on resolution and bitrate. A disfavored format only decides between files that are otherwise equal. With both lists empty, no codec or container is preferred.
 
+## AI upscales
+
+Three settings decide how [duplicate detection](duplicate-detection.md#ai-upscales) treats an AI upscale of a file you also have.
+
+**Upscale handling** is one of:
+
+- **No special treatment** (`none`, the default). An upscale is just another copy, and the normal quality rules decide.
+- **Keep the original** (`keep_original`). An upscale always loses to an original, and only the winner is kept.
+- **Keep both** (`keep_both`). An upscale loses to an original, and the set keeps the best original and the best upscale.
+
+**Upscale name patterns** is a comma-separated list of patterns that mark a file as an upscale:
+
+- Each pattern is a case-insensitive regular expression, searched anywhere in the text.
+- A pattern with a `/` is matched against the whole path, folders included. The others are matched against the file name only.
+- A pattern that is not a valid regular expression is matched as plain text.
+- A comma inside `()`, `[]` or `{}` is part of the pattern, so `_\d{3,4}p` stays whole.
+- Empty means the defaults.
+
+The defaults are:
+
+| Pattern | Matches |
+| --- | --- |
+| `upscal`, `topaz`, `tvai`, `starlight`, `proteus` | Common words in upscale names |
+| `\bai[ -]?enhanced` | "AI enhanced", "AI-enhanced", "aienhanced" |
+| `_\d{3,4}p_\d{8}` | The Topaz Video AI stamp, such as `_2160p_20240131` |
+| `_scale_\d+(\.\d+)?x` | The older Topaz Video Enhance AI stamp, such as `_scale_2x_ahq-12` |
+| `^(?!.*/originals).*/upscaled/` | A file in an `upscaled` folder, unless `originals` is a folder in its path too |
+
+A Topaz encoder tag in the file always marks an upscale, whatever the patterns say.
+
+**Guess upscales from codec and size** is off by default. When on, an av1 file counts as an upscale if it has at least 1.2 times the pixels of every non-av1 copy, or is larger than every other copy. Turn it on if you re-encode your upscales to av1 and keep the originals in other codecs.
+
 ## Reading the settings from other tools
 
 The settings live in the `stash-sense` plugin's configuration in Stash. Any tool with a Stash API key can read them:
@@ -49,6 +81,9 @@ query { configuration { plugins } }
 | `excludeStudioIds` | Studio ids |
 | `disfavoredVideoCodecs` | Lowercase codec names |
 | `disfavoredContainers` | Lowercase container names |
+| `upscalePolicy` | `none` (default), `keep_original` or `keep_both` |
+| `upscalePatterns` | Comma-separated upscale name patterns; empty means the defaults above |
+| `upscaleCodecGuess` | Boolean, off by default: guess upscales from codec and size |
 | `qualityReportOnly` | Boolean, on by default: [quality flag](quality-flags.md) cards record answers and change nothing |
 | `qualityGroupBroken`, `qualityGroupRip`, `qualityGroupBelowStudio`, `qualityGroupFormat` | One group id each: the work-queue group an accepted quality card adds the scene to |
 | `qualityPeerPercentile` | Number from 1 to 50, default 10: the below-studio percentile |

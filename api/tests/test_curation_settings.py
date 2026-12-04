@@ -172,6 +172,53 @@ def test_to_dict_includes_quality():
     assert d["quality_group_ids"] == [["format", "7"]]
 
 
+# ---------------- AI upscales (#130) ----------------
+
+def test_upscale_defaults():
+    from duplicates.keeper import DEFAULT_UPSCALE_PATTERNS, UpscaleRules
+    for cfg in (None, {}, {"upscalePolicy": "", "upscalePatterns": "  ", "upscaleCodecGuess": None}):
+        s = CurationSettings.from_plugin_config(cfg)
+        assert s.upscale_policy == "none"
+        assert s.upscale_patterns == DEFAULT_UPSCALE_PATTERNS
+        assert s.upscale_codec_guess is False
+        assert s.upscale_rules == UpscaleRules()
+    assert CurationSettings().upscale_rules == UpscaleRules()
+
+
+def test_upscale_values_parsed():
+    from duplicates.keeper import UpscaleRules
+    s = CurationSettings.from_plugin_config({
+        "upscalePolicy": " KEEP_BOTH ", "upscalePatterns": r"foo, _\d{3,4}p_\d{8}, foo", "upscaleCodecGuess": "true",
+    })
+    assert s.upscale_policy == "keep_both"
+    assert s.upscale_patterns == ("foo", r"_\d{3,4}p_\d{8}")
+    assert s.upscale_codec_guess is True
+    assert s.upscale_rules == UpscaleRules("keep_both", ("foo", r"_\d{3,4}p_\d{8}"), True)
+    assert CurationSettings.from_plugin_config({"upscalePolicy": "keep_original"}).upscale_policy == "keep_original"
+    # an unknown policy falls back to the default
+    assert CurationSettings.from_plugin_config({"upscalePolicy": "delete_all"}).upscale_policy == "none"
+    # other writers may store a list
+    assert CurationSettings.from_plugin_config({"upscalePatterns": ["a", "b"]}).upscale_patterns == ("a", "b")
+    d = s.to_dict()
+    assert d["upscale_policy"] == "keep_both" and d["upscale_codec_guess"] is True
+    assert d["upscale_patterns"] == ["foo", r"_\d{3,4}p_\d{8}"]
+
+
+def test_plugin_prefills_the_same_default_patterns():
+    import re
+    from pathlib import Path
+
+    from duplicates.keeper import DEFAULT_UPSCALE_PATTERNS, UPSCALE_POLICIES, split_patterns
+    js = (Path(__file__).resolve().parents[2] / "plugin" / "stash-sense-settings.js").read_text()
+    body = re.search(r"const DEFAULT_UPSCALE_PATTERNS = \[(.*?)\]\.join\(', '\)", js, re.S).group(1)
+    items = [m.replace("\\\\", "\\") for m in re.findall(r"'((?:[^'\\]|\\.)*)'", body)]
+    assert tuple(items) == DEFAULT_UPSCALE_PATTERNS
+    # what the plugin saves splits back into the same list
+    assert split_patterns(", ".join(items)) == DEFAULT_UPSCALE_PATTERNS
+    policies = re.search(r"const UPSCALE_POLICIES = \[(.*?)\];", js, re.S).group(1)
+    assert tuple(re.findall(r"value: '(\w+)'", policies)) == UPSCALE_POLICIES
+
+
 # ---------------- resolution ----------------
 
 async def test_descendants_of_excluded_tag_group_and_studio_are_excluded(stash, library, real_cache):
