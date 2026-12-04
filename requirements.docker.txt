@@ -14,6 +14,8 @@ mediapipe>=0.10.9
 
 # API
 fastapi>=0.100.0,<1
+# opentelemetry-api 1.46.0 changed get_logger(); fastapi 0.165's telemetry layer then 500s every request
+opentelemetry-api<1.46
 uvicorn[standard]>=0.23.0,<1
 httpx>=0.25.0,<1
 
