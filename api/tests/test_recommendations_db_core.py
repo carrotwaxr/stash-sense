@@ -209,6 +209,21 @@ class TestGetRecommendations:
         returned_ids = [r.id for r in recs]
         assert set(returned_ids) == {id1, id2, id3}
 
+    def test_confidence_ordering_puts_strongest_first(self, db):
+        low = _make_rec(db, target_id="1", confidence=0.4)
+        none = _make_rec(db, target_id="2", confidence=None)
+        high_old = _make_rec(db, target_id="3", confidence=0.9)
+        high_new = _make_rec(db, target_id="4", confidence=0.9)
+        mid = _make_rec(db, target_id="5", confidence=0.6)
+        ids = [r.id for r in db.get_recommendations(order="confidence")]
+        assert ids == [high_old, high_new, mid, low, none]
+        page2 = [r.id for r in db.get_recommendations(order="confidence", limit=2, offset=2)]
+        assert page2 == [mid, low]
+
+    def test_unknown_order_is_rejected(self, db):
+        with pytest.raises(ValueError):
+            db.get_recommendations(order="nope")
+
 
 # ==================== count_recommendations ====================
 

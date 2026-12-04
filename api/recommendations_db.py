@@ -674,11 +674,15 @@ class RecommendationsDB:
         offset: int = 0,
         exclude_types: Optional[Collection[str]] = None,
         exclude_scene_ids: Optional[Collection[str]] = None,
+        order: str = "created",
     ) -> list[Recommendation]:
         """Get recommendations with optional filtering.
 
         exclude_scene_ids drops recommendations that name any of those scenes
-        (the #125 exclusion list).
+        (the #125 exclusion list). order is "created" (newest first) or
+        "confidence" (highest first, rows without one last, ties oldest first so
+        pages hold still while a job adds cards), which puts a review list's
+        actionable cards on its first page.
         """
         query = "SELECT * FROM recommendations WHERE 1=1"
         params = []
@@ -700,7 +704,13 @@ class RecommendationsDB:
             query += f" AND {cond}"
             params.extend(cond_params)
 
-        query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+        if order == "confidence":
+            query += " ORDER BY confidence IS NULL, confidence DESC, id"
+        elif order == "created":
+            query += " ORDER BY created_at DESC"
+        else:
+            raise ValueError(f"unknown order {order!r}")
+        query += " LIMIT ? OFFSET ?"
         params.extend([limit, offset])
 
         with self._connection() as conn:

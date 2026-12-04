@@ -48,12 +48,14 @@ Comparing every scene with every other would take too long. The job first collec
 Each pair is then checked, in this order:
 
 1. **Audio fingerprint.** The job compares the soundtracks. A low error rate means the same recording, and it also gives the offset between the two files.
-2. **Keyframes.** The job compares the stored keyframe signatures of both files. This catches the same picture with a different soundtrack.
+2. **Keyframes.** The job compares the stored keyframe signatures of both files. This catches the same picture with a different soundtrack. Keyframes count only when the match lines up at least half of the shorter file and at least 3 keyframes agree. Consecutive scenes cut from one DVD share a few frames at the seam, and that is not the same picture.
 3. **Sprite tiles.** The job compares the tiles of the two sprite sheets. It only does this when audio and keyframes can't settle the pair. Tiles that recur across many scenes of a studio, such as logos and intro cards, are ignored.
 
 A match on sprites is good evidence. A miss proves nothing. Sprites sample only 81 moments, and a trimmed copy lands on different ones. So a pair with no sprite match is never called different on that alone.
 
 A pair that shows no evidence at all, because none of the three could be computed, is dropped. There is nothing for you to judge.
+
+The audio check compares only the first 5 minutes of each file. When the Content Index has matched most of a file's audio against the other file, the index decides. The first 5 minutes of a full movie are another scene, so they can't overrule it.
 
 ## The classes
 
@@ -63,12 +65,20 @@ Every card has a class. The class decides what the card offers and what accept d
 | --- | --- | --- |
 | **Duplicate** | The same content in both scenes. | Merge the scenes, keep the best file, delete the rest. You can pick another file, or a second file to keep. |
 | **Contained** | One scene sits inside a longer file. | The longer file is never deleted. See [Contained cards](#contained-cards). |
-| **Partial** | A long stretch is shared, but each side has more. | Nothing changes. Accept only marks it resolved. |
 | **Language variant** | The same picture with another soundtrack. | Merge the scenes and keep every file. |
 | **Mislabel** | The files match, but the metadata disagrees: different Stash-Box IDs, studios, or no performer in common. | Choose which scene has the right metadata. The scenes merge into it. |
 | **Review** | The evidence is unclear. | Nothing changes. Look at the pair, then resolve it. |
 
 A shared music bed or an intro sting is not enough for any class. Pairs that share only that are left out.
+
+When the index finds only part of two files shared, the pair still gets one of the classes above, or no card:
+
+- **Most of both files shared**, at least 60%, with runtimes within 1.5x of each other: a duplicate. It's the same scene with another intro or outro.
+- **Half the shorter file shared with strong evidence**, meaning a low audio error rate or matching keyframes: a duplicate when the runtimes are within 1.5x, contained when the other file is longer than that.
+- **Runtimes within 2%**, a quarter of the file shared, and strong evidence: a duplicate. It's the same file that the index matched only in part.
+- **Anything else** gets no card. That covers compilations reusing part of a scene and episodes of a series behind the same long intro.
+
+The review list shows the strongest cards first: duplicates, then contained, then the rest.
 
 ## How the keeper is chosen
 

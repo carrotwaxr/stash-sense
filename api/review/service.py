@@ -243,7 +243,7 @@ class ReviewService:
         rtype = self._type(type_id)
         excluded = (await curation_settings.current(self.stash)).scene_ids
         recs = self.rec_db.get_recommendations(
-            status="pending", type=type_id, limit=limit, exclude_scene_ids=excluded,
+            status="pending", type=type_id, limit=limit, exclude_scene_ids=excluded, order="confidence",
         )
         items, skipped = [], []
         for rec in recs:
