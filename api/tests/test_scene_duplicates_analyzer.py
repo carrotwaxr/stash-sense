@@ -459,3 +459,51 @@ async def test_keyframes_over_the_whole_file_with_foreign_audio_are_a_language_v
     assert rec.details["cls"] == "language_variant"
     ev = rec.details["pairs"][0]["evidence"]
     assert ev["keyframe_window"] == 1.0 and ev["keyframe_matched"] == len(times)
+
+
+def _two_file_scene(stash, world, second_path, **second):
+    """One scene with an original and a second copy of the same audio."""
+    f1 = stash.add_file("/lib/orig.mp4", 1000 + len("orig"), oshash="h-orig", codec="h264", width=640, height=480)
+    f2 = stash.add_file(second_path, 1000 + len("copy"), oshash="h-copy", **second)
+    sid = stash.add_scene(f1, f2, title="x", stash_ids=list(SHARED))
+    world.print("orig", 1)
+    world.print("copy", 1)
+    return sid
+
+
+async def test_original_and_its_upscale_in_one_scene_make_no_card(stash, db, world, health_calls):
+    """The keeper keeps both, so the card would change nothing (930 of 1,078 cards on 2026-12-04)."""
+    _two_file_scene(stash, world, "/lib/upscaled/orig.mp4", codec="av1", width=1280, height=960)
+    analyzer, _ = await run(stash, db)
+    assert recs(db, status="pending") == []
+    assert analyzer.stats["nothing_to_change"] == 1
+
+
+async def test_a_worse_second_copy_in_one_scene_still_makes_a_card(stash, db, world, health_calls):
+    _two_file_scene(stash, world, "/lib/copy.mp4", codec="mpeg4", width=320, height=240)
+    await run(stash, db)
+    [rec] = recs(db, status="pending")
+    assert rec.details["suggestion"]["delete"] == ["h-copy"]
+
+
+async def test_an_open_card_with_nothing_to_change_is_resolved(stash, db, world, health_calls):
+    sid = _two_file_scene(stash, world, "/lib/upscaled/orig.mp4", codec="av1", width=1280, height=960)
+    rid = db.create_recommendation(TYPE, "scene_set", f"duplicate:{sid}", {"cls": "duplicate", "scene_ids": [sid]}, 0.9)
+    await run(stash, db)
+    rec = db.get_recommendation(rid)
+    assert rec.status == "resolved" and rec.resolution_action == "stale"
+    assert "nothing to change" in rec.resolution_details["reason"]
+
+
+def test_nothing_to_change():
+    from types import SimpleNamespace as NS
+    from analyzers.scene_duplicates import _nothing_to_change
+    idle = {"keep": ["a", "b"], "delete": [], "flags": [], "held": False}
+    assert _nothing_to_change(NS(cls="duplicate", scene_ids=["1"]), idle)
+    assert _nothing_to_change(NS(cls="duplicate", scene_ids=["1", "2"]), idle) is None      # still merges
+    assert _nothing_to_change(NS(cls="duplicate", scene_ids=["1"]), {**idle, "delete": ["b"]}) is None
+    assert _nothing_to_change(NS(cls="duplicate", scene_ids=["1"]), {**idle, "held": True}) is None
+    split = {**idle, "flags": ["split_first"]}
+    assert "split" in _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), split)
+    assert _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), idle) is None
+    assert _nothing_to_change(NS(cls="mislabel", scene_ids=["1", "2"]), split) is None

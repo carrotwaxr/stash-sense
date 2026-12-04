@@ -81,6 +81,19 @@ def _content_id(store: ContentFpStore, content: tuple[str, int], create: bool = 
     return store.upsert_file(content[0], content[1]) if create else None
 
 
+def _nothing_to_change(item, suggestion: dict) -> Optional[str]:
+    """Why a card for this item would change nothing, or None. Such items get no card: on 2026-12-04, 930 of
+    1,078 duplicate cards were an original and its AI upscale in one scene, and 257 of 351 contained cards
+    waited on a split (splits run before dedupe; after the split the next run pairs the scenes as duplicates)."""
+    if suggestion["delete"] or suggestion["held"]:
+        return None
+    if item.cls == "duplicate" and len(item.scene_ids) == 1:
+        return "nothing to change: the scene keeps every file"
+    if item.cls == "contained" and "split_first" in (suggestion.get("flags") or []):
+        return "nothing to change until the longer file is split"
+    return None
+
+
 class SceneDuplicatesAnalyzer(BaseAnalyzer):
     """Finds scenes holding the same content, verifies them with audio and picture evidence, and proposes a keeper."""
 
@@ -350,6 +363,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         stats.update(f"cls_{i.cls}" for i in items)      # items per class, not distinct classes
 
         produced: set[str] = set()
+        settled: dict[str, str] = {}    # items with nothing for a card to change, and why
         for item in items:
             if self.is_stop_requested():
                 break
@@ -357,6 +371,11 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
             if item.cls in DELETING:
                 suggestion = await self._suggestion(item, excl)
                 if suggestion is None:
+                    continue
+                idle = _nothing_to_change(item, suggestion)
+                if idle:
+                    settled[item.key] = idle
+                    stats["nothing_to_change"] += 1
                     continue
                 details["suggestion"] = suggestion
             produced.add(item.key)
@@ -379,14 +398,15 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         if not self.is_stop_requested():
             for key, rec in pending.items():
                 if key not in produced and key not in retired:
-                    self.rec_db.resolve_recommendation(rec.id, "stale", {"reason": "no longer found as a duplicate"})
+                    reason = settled.get(key, "no longer found as a duplicate")
+                    self.rec_db.resolve_recommendation(rec.id, "stale", {"reason": reason})
                     stats["stale"] += 1
 
         classes = {k[4:]: v for k, v in sorted(stats.items()) if k.startswith("cls_")}
         logger.warning(
             "scene_duplicates: %d candidates, %d verified, %d unverified, items %s; created %d, updated %d, unchanged %d, skipped %d, "
-            "superseded %d, stale %d%s",
+            "nothing to change %d, superseded %d, stale %d%s",
             len(candidates), len(verified), stats["unverified"], classes or "none", stats["created"], stats["updated"],
-            stats["unchanged"], stats["skipped"], stats["superseded"], stats["stale"],
+            stats["unchanged"], stats["skipped"], stats["nothing_to_change"], stats["superseded"], stats["stale"],
             " (stopped)" if self.is_stop_requested() else "")
         return AnalysisResult(items_processed=len(candidates), recommendations_created=stats["created"])
