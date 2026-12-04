@@ -109,6 +109,8 @@ The disfavored codecs and containers come from the exclusion and format settings
 
 Before a card offers to delete anything, the job probes the file it would keep and decodes a few short windows spread through it. A truncated or damaged file fails. A file that fails is never the keeper while a healthy one exists. If no file in the set passes, the card keeps every file and deletes nothing.
 
+Damage in the sound alone, in one or two of the 24 windows, is only a warning: a single bad audio frame is a dropout too short to hear, and the file still counts as healthy. Damage in the picture, or in the sound of more windows, fails the file. Notices that an old xvid file prints on every frame are ignored. A file that failed an earlier version of the check is checked again on the next run.
+
 ### How well it agrees with you
 
 On the owner's library, the suggestion matched the recorded pick in 92.8% of 567 scored pairs. Practical ties and contained pairs deferred to splitting are left out. The pairs and every disagreement are listed in [the keeper regression](../research/dupes-keeper-regression.md).

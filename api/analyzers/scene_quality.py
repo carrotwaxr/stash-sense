@@ -27,7 +27,7 @@ import media_library
 from analyzers.base import AnalysisResult, BaseAnalyzer
 from analyzers.scene_duplicates import _content_id
 from content_fingerprint.store import ContentFpStore
-from duplicates import keeper
+from duplicates import health, keeper
 from quality import peers, probe, rip, sharpness
 from quality.store import QualityStore
 
@@ -128,7 +128,8 @@ class SceneQualityAnalyzer(BaseAnalyzer):
         def read():
             cid = _content_id(content, key)
             return None if cid is None else content.get_health(cid)
-        return await asyncio.to_thread(read)
+        row = await asyncio.to_thread(read)
+        return row if health.is_current(row) else None
 
     async def _store_deep(self, content: Optional[ContentFpStore], key: tuple[str, int], deep: dict) -> None:
         if content is None:

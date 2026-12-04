@@ -248,7 +248,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
                 cid = _content_id(self._store, f.content)
                 return None if cid is None else self._store.get_health(cid)
             row = await asyncio.to_thread(read)
-            if row:
+            if health.is_current(row):
                 self._health[f.cache_key] = row["status"]
                 return row["status"]
         return None

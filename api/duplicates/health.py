@@ -20,7 +20,9 @@ from media_exec import media_job_command, run_command
 BENIGN = ('Header missing', 'non-existing PPS', 'no frame!', 'reference picture missing', 'Missing reference picture',
           'co located POCs unavailable', 'mmco: unref short failure', 'number of reference frames',
           'illegal short term buffer', 'Invalid timestamp', 'big_values too big', 'overread', 'invalid new backstep',
-          'Could not find ref with POC')
+          'Could not find ref with POC',
+          # xvid/divx packed-bitstream notice: the decoder fixes the flag and decodes on (exit 0)
+          'low_delay flag set incorrectly', 'Last message repeated')
 # Timestamp irregularities the null muxer complains about: playback-harmless, reported as a warning.
 WARN_ONLY = ('non monotonically increasing dts',)
 
@@ -28,8 +30,22 @@ PROBE_TIMEOUT = 120
 WINDOW_TIMEOUT = 180       # a 1 s window, or its 21 s confirm decode
 SEQUENTIAL_TIMEOUT = 600   # the 120 s sequential decode
 
+# Up to this many windows whose damage is in the audio alone (the picture decodes clean) is a warning: one bad ac3 or
+# mp3 frame is a 30 ms dropout nobody hears. More is a broken soundtrack.
+AUDIO_GLITCH_WINDOWS = 2
+# Bump when a change could turn a cached non-ok result into another status; cached results from an older version are
+# checked again (``is_current``). Version 2 (2026-12-04) ignores the low_delay notice and lets audio glitches warn.
+HEALTH_VERSION = 2
+
 # (exit code, stderr + stdout)
 Run = Callable[[list], Awaitable[tuple]]
+
+
+def is_current(row: dict | None) -> bool:
+    """A cached result still holds: every check since version 1 only relaxes, so an ok result never goes stale."""
+    if not row:
+        return False
+    return row.get("status") == "ok" or (row.get("params") or {}).get("version") == HEALTH_VERSION
 
 
 def real_errors(stderr: str) -> list[str]:
@@ -58,26 +74,28 @@ async def _default_run(args: list) -> tuple:
     return res.returncode, res.stderr.decode("utf-8", "replace") + res.stdout.decode("utf-8", "replace")
 
 
-async def _ffmpeg_null(path: str, start: float, length: float, run: Run) -> tuple:
+async def _ffmpeg_null(path: str, start: float, length: float, run: Run, video_only: bool = False) -> tuple:
     args = ["ffmpeg", "-nostdin", "-v", "error"]
     if start > 0:
         args += ["-ss", f"{start:.1f}"]
-    args += ["-i", path, "-t", f"{length:.1f}", "-f", "null", "-"]
+    args += ["-i", path, "-t", f"{length:.1f}"] + (["-an"] if video_only else []) + ["-f", "null", "-"]
     return await run(args)
 
 
 async def check_health(local_path: str, points: int = 24, run: Run | None = None) -> dict:
-    """{'status': ok|warn|suspect|missing, 'reasons': [...], 'params': {'points': points}}.
+    """{'status': ok|warn|suspect|missing, 'reasons': [...], 'params': {'points': points, 'version': HEALTH_VERSION}}.
 
     Stream sanity, then ``points`` 1 s decode windows across the file. A failing window is re-decoded entering 20 s
-    earlier: a seek artifact vanishes, damage repeats. Every window failing is a container that can't be entered
-    mid-stream (MPEG-PS mp2): a clean sequential decode of the first 120 s clears it.
+    earlier: a seek artifact vanishes, damage repeats. Repeated damage is decoded once more without the audio: when
+    the picture is clean, the window is an audio glitch, and up to ``AUDIO_GLITCH_WINDOWS`` of those only warn. Every
+    window failing is a container that can't be entered mid-stream (MPEG-PS mp2): a clean sequential decode of the
+    first 120 s clears it.
 
     ``local_path`` is a path on the sidecar. ``run`` takes an argv list and returns ``(exit code, text)``; it defaults
     to running the command under the media job nice and thread settings.
     """
     run = run or _default_run
-    params = {"points": points}
+    params = {"points": points, "version": HEALTH_VERSION}
 
     def result(status: str, reasons: list) -> dict:
         return {"status": status, "reasons": reasons, "params": params}
@@ -122,7 +140,9 @@ async def check_health(local_path: str, points: int = 24, run: Run | None = None
         if code or errs:
             code2, err2 = await _ffmpeg_null(local_path, max(0.0, t - 20), 21, run)
             if code2 or len(real_errors(err2)) > 2:     # the new entry point may itself print 1-2 artifact lines
-                bad.append((t, (errs[0] if errs else f"exit {code}")[:120]))
+                code3, err3 = await _ffmpeg_null(local_path, max(0.0, t - 20), 21, run, video_only=True)
+                audio_only = not code3 and len(real_errors(err3)) <= 2
+                bad.append((t, (errs[0] if errs else f"exit {code}")[:120], audio_only))
         elif "non monotonically increasing dts" in err and not warns:
             warns.append("non-monotonic dts (timestamp irregularity; plays fine)")
     if bad and len(bad) == points:
@@ -130,9 +150,12 @@ async def check_health(local_path: str, points: int = 24, run: Run | None = None
         if code == 0 and not real_errors(err):
             notes.append("seek artifacts only (every window fails after a seek; sequential 0-120 s is clean)")
             bad = []
-    if bad:
+    if bad and all(a for _, _, a in bad) and len(bad) <= AUDIO_GLITCH_WINDOWS:
+        warns.insert(0, f"audio glitch in {len(bad)}/{points} sample windows, the picture decodes clean: "
+                        + " | ".join(f"t={t:.0f}s {m}" for t, m, _ in bad))
+    elif bad:
         reasons.append(f"{len(bad)}/{points} sample windows fail to decode: "
-                       + " | ".join(f"t={t:.0f}s {m}" for t, m in bad[:3]))
+                       + " | ".join(f"t={t:.0f}s {m}" for t, m, _ in bad[:3]))
         hard = True
     reasons += warns
     # notes explain a clean result without downgrading it

@@ -81,7 +81,7 @@ def checks(monkeypatch):
         s.deep_calls.append(local)
         status = s.deep.get(local, "suspect")
         return {"status": status, "reasons": [] if status == "ok" else ["3 of 24 windows fail"],
-                "params": {"points": points}}
+                "params": {"points": points, "version": health.HEALTH_VERSION}}
 
     async def measure(local, duration, run=None):
         s.sharp_calls.append(local)
@@ -406,7 +406,7 @@ async def test_transient_failures_are_not_cached(stash, db, checks, monkeypatch,
 
     async def check_health(local, points=24, run=None):
         return {"status": "suspect", "reasons": ["2/24 sample windows fail to decode: t=10s timed out"],
-                "params": {"points": points}}
+                "params": {"points": points, "version": health.HEALTH_VERSION}}
     monkeypatch.setattr(probe, "cheap_check", cheap_check)
     monkeypatch.setattr(health, "check_health", check_health)
     await run(stash, db)
