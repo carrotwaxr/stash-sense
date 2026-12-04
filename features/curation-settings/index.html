@@ -552,6 +552,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#ai-upscales" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AI upscales
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#longer-copies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Longer copies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reading-the-settings-from-other-tools" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1202,6 +1224,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#ai-upscales" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AI upscales
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#longer-copies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Longer copies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reading-the-settings-from-other-tools" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1233,7 +1277,7 @@
 
 
 <h1 id="curation-settings">Curation Settings</h1>
-<p>Two settings apply to every Stash Sense curation feature: an exclusion list of content nothing may touch, and the video formats you would rather not keep. Both are stored in Stash itself, so other tools can read them too.</p>
+<p>These settings apply to the Stash Sense curation features: an exclusion list of content nothing may touch, the video formats you would rather not keep, how duplicate detection treats AI upscales, and which copy it keeps when one is longer. They are stored in Stash itself, so other tools can read them too.</p>
 <p>Edit them in <strong>Stash Sense &gt; Settings &gt; Curation</strong>.</p>
 <h2 id="never-touch-exclusion-list">Never touch (exclusion list)</h2>
 <p>Pick tags, groups and studios. Ids that are not numbers are ignored. A scene matching any of them is excluded:</p>
@@ -1255,6 +1299,62 @@
 <h2 id="disfavored-formats">Disfavored formats</h2>
 <p>Two comma-separated lists: <strong>video codecs</strong> as Stash reports them (for example <code>hevc</code>, <code>av1</code>, <code>vp9</code>) and <strong>containers</strong> (for example <code>wmv</code>, <code>avi</code>).</p>
 <p>They are taste, not quality. When Stash Sense suggests which of a scene's files to keep, a better file still wins on resolution and bitrate. A disfavored format only decides between files that are otherwise equal. With both lists empty, no codec or container is preferred.</p>
+<h2 id="ai-upscales">AI upscales</h2>
+<p>Three settings decide how <a href="../duplicate-detection/#ai-upscales">duplicate detection</a> treats an AI upscale of a file you also have.</p>
+<p><strong>Upscale handling</strong> is one of:</p>
+<ul>
+<li><strong>No special treatment</strong> (<code>none</code>, the default). An upscale is just another copy, and the normal quality rules decide.</li>
+<li><strong>Keep the original</strong> (<code>keep_original</code>). An upscale always loses to an original, and only the winner is kept.</li>
+<li><strong>Keep both</strong> (<code>keep_both</code>). An upscale loses to an original, and the set keeps the best original and the best upscale.</li>
+</ul>
+<p><strong>Upscale name patterns</strong> is a comma-separated list of patterns that mark a file as an upscale:</p>
+<ul>
+<li>Each pattern is a case-insensitive regular expression, searched anywhere in the text.</li>
+<li>A pattern with a <code>/</code> is matched against the whole path, folders included. The others are matched against the file name only.</li>
+<li>A pattern that is not a valid regular expression is matched as plain text.</li>
+<li>A comma inside <code>()</code>, <code>[]</code> or <code>{}</code> is part of the pattern, so <code>_\d{3,4}p</code> stays whole.</li>
+<li>Empty means the defaults.</li>
+</ul>
+<p>The defaults are:</p>
+<table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>upscal</code>, <code>topaz</code>, <code>tvai</code>, <code>starlight</code>, <code>proteus</code></td>
+<td>Common words in upscale names</td>
+</tr>
+<tr>
+<td><code>\bai[ -]?enhanced</code></td>
+<td>"AI enhanced", "AI-enhanced", "aienhanced"</td>
+</tr>
+<tr>
+<td><code>_\d{3,4}p_\d{8}</code></td>
+<td>The Topaz Video AI stamp, such as <code>_2160p_20240131</code></td>
+</tr>
+<tr>
+<td><code>_scale_\d+(\.\d+)?x</code></td>
+<td>The older Topaz Video Enhance AI stamp, such as <code>_scale_2x_ahq-12</code></td>
+</tr>
+<tr>
+<td><code>^(?!.*/originals).*/upscaled/</code></td>
+<td>A file in an <code>upscaled</code> folder, unless <code>originals</code> is a folder in its path too</td>
+</tr>
+</tbody>
+</table>
+<p>A Topaz encoder tag in the file always marks an upscale, whatever the patterns say.</p>
+<p><strong>Guess upscales from codec and size</strong> is off by default. When on, an av1 file counts as an upscale if it has at least 1.2 times the pixels of every non-av1 copy, or is larger than every other copy. Turn it on if you re-encode your upscales to av1 and keep the originals in other codecs.</p>
+<h2 id="longer-copies">Longer copies</h2>
+<p><strong>Longer copies</strong> decides what <a href="../duplicate-detection/#a-longer-copy">duplicate detection</a> keeps when the best file is clearly shorter than another copy of the same scene. It is one of:</p>
+<ul>
+<li><strong>Keep both</strong> (<code>keep_both</code>, the default). The best file and the longest file are both kept, because the longer one may hold extra content.</li>
+<li><strong>Keep the longer file</strong> (<code>keep_longer</code>). The longest file is kept alone and the shorter copy is deleted. When the best file has at least twice the real detail of the longest, both are kept as in the default.</li>
+</ul>
+<p>Choose the second if you would rather keep the fuller cut unless the shorter file is much sharper. A longest file that failed its health check is never kept this way.</p>
 <h2 id="reading-the-settings-from-other-tools">Reading the settings from other tools</h2>
 <p>The settings live in the <code>stash-sense</code> plugin's configuration in Stash. Any tool with a Stash API key can read them:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="k">query</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">configuration</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">plugins</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
@@ -1287,6 +1387,22 @@
 <tr>
 <td><code>disfavoredContainers</code></td>
 <td>Lowercase container names</td>
+</tr>
+<tr>
+<td><code>upscalePolicy</code></td>
+<td><code>none</code> (default), <code>keep_original</code> or <code>keep_both</code></td>
+</tr>
+<tr>
+<td><code>upscalePatterns</code></td>
+<td>Comma-separated upscale name patterns; empty means the defaults above</td>
+</tr>
+<tr>
+<td><code>upscaleCodecGuess</code></td>
+<td>Boolean, off by default: guess upscales from codec and size</td>
+</tr>
+<tr>
+<td><code>longerCopyPolicy</code></td>
+<td><code>keep_both</code> (default) or <code>keep_longer</code>: what to keep when the best file is clearly shorter than another copy</td>
 </tr>
 <tr>
 <td><code>qualityReportOnly</code></td>
