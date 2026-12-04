@@ -191,11 +191,16 @@ def _index_contained(**kw):
 @pytest.mark.parametrize("ev, want", [
     # one DJ track under different footage (owner-confirmed false card #117560): the picture overrules the audio
     (_index_dup(ber=0.042, frame_dist=[24, 34, 22, 24]), "different"),
-    (_index_dup(ber=0.03, frame_dist=[23, 26, 26, 17]), "different"),          # 124848
-    (_index_contained(ber=0.1, frame_dist=[19, 26, 27, 20]), "different"),     # 118096
-    (PairEvidence(ber=0.05, frame_dist=[18, 29, 16, 30]), "different"),        # 124860, no index overlap
+    (_index_dup(ber=0.4, frame_dist=[27, 28, 27, 29]), "different"),           # 117586, owner-confirmed
+    (_index_contained(ber=0.1, frame_dist=[26, 30, 31, 25]), "different"),     # 117521
+    (PairEvidence(ber=0.05, frame_dist=[31, 34, 31, 22]), "different"),        # 124860 (Czech Bitch), no index overlap
+    # medians 22-24 stay grey: a cropped copy may land there
+    (_index_dup(ber=0.03, frame_dist=[30, 17, 24, 20]), "review"),             # 124770, median 22
+    (_index_dup(ber=0.03, frame_dist=[7, 17, 16, 13]), "review"),              # 124848 on the index alignment
+    (_index_contained(ber=0.1, frame_dist=[15, 13, 15, 15]), "review"),        # 118096 on the index alignment
     # a 4:3 original against its zoom-cropped upscale: grey, so a person looks
     (_index_dup(ber=0.025, frame_dist=[16, 19, 21, 19]), "review"),
+    (_index_dup(ber=0.025, frame_dist=[22, 22, 20, 15]), "review"),            # the same pair, index alignment
     (PairEvidence(ber=0.5, sprite=STRONG, frame_dist=[16, 19, 21, 19]), "review"),   # would be language_variant
     # real copies keep their class
     (_index_contained(ber=0.1, frame_dist=[0, 3, 2, 3]), "contained"),         # 117503

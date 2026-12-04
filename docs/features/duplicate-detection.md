@@ -57,7 +57,7 @@ A pair that shows no evidence at all, because none of the three could be compute
 
 The audio check compares only the first 5 minutes of each file. When the Content Index has matched most of a file's audio against the other file, the index decides. The first 5 minutes of a full movie are another scene, so they can't overrule it.
 
-Two different scenes can share a soundtrack, such as one DJ track under different footage. So a pair that matches on audio alone gets a frame check before it becomes a card. The job lines the two files up by the audio offset and compares single frames at 4 points, after cropping black bars. Copies of one scene look nearly identical there. When the frames clearly differ, the pair is dropped as different. When they are only somewhat alike, as with a cropped upscale, the card asks you to review it. The check is skipped when keyframes or sprites already show the same picture.
+Two different scenes can share a soundtrack, such as one DJ track under different footage. So a pair that matches on audio alone gets a frame check before it becomes a card. The job lines the two files up by the stretch the Content Index matched, or by the head audio when that match is strong, and compares single frames at 4 points, after cropping black bars. Copies of one scene look nearly identical there. When the frames clearly differ, the pair is dropped as different. When they are only somewhat alike, as with a cropped upscale, the card asks you to review it. The check is skipped when keyframes or sprites already show the same picture.
 
 ## The classes
 
@@ -144,7 +144,7 @@ If a scene changed after the card loaded, accept is refused and the card reloads
 
 Quality decides, and the workflow is always merge first (to collect the metadata), then delete the lower-quality file. The longer file is never deleted.
 
-- **The longer file holds several scenes** (it is at least 1.5 times as long as the shorter file). No card is made yet, since there is nothing to change: a scene must not merge into an unsplit multi-scene file. [Split detection](split-detection.md) runs first. Once the longer file is split, the next run pairs the split-out scene with the shorter one as a plain duplicate.
+- **The longer file holds several scenes** (it is at least 1.5 times as long as the shorter file). No card is made yet, since there is nothing to change: a scene must not merge into an unsplit multi-scene file. [Split detection](split-detection.md) runs first. Once the longer file is split, the next run pairs the split-out scene with the shorter one as a plain duplicate. This holds however many files each scene has, such as a short scene with an original and its upscale.
 - **A re-cut where the shorter file is strictly better.** Both files stay and the scenes stay separate.
 - **A re-cut at equal quality, or where the longer cut is better.** At equal quality the longer, more complete cut is kept. The shorter scene merges into the longer cut's scene, whatever history either has: the longer scene's values win, empty fields are filled from the shorter scene, and performers, tags, URLs, groups and galleries are unioned. Then the shorter file is deleted.
 

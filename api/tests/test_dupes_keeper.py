@@ -239,6 +239,9 @@ def test_contained_recut():
     # the long file is never deleted, even when it failed its health check
     s = suggest([short, long_worse], kind="contained", health={"long": "suspect"})
     assert "long" in s.keep
+    # a re-cut with several short copies deletes nothing
+    s = suggest([short, mk("short2", duration=800.0), long_], kind="contained")
+    assert set(s.keep) == {"short", "short2", "long"} and s.delete == []
 
 
 def test_contained_split_first():
@@ -249,6 +252,10 @@ def test_contained_split_first():
         assert set(s.keep) == {"long", "short"} and s.delete == []
         assert s.flags == ["split_first"]
         assert "split the longer file first" in s.reason.lower()
+    # the short scene holds an original and its upscale: still split first, nothing deleted (card 124557)
+    up = mk("short_up", duration=600.0, codec="av1", upscale_name=True)
+    s = suggest([short, up, _720("long", duration=4600.0)], kind="contained")
+    assert set(s.keep) == {"short", "short_up", "long"} and s.delete == [] and s.flags == ["split_first"]
     # just under 1.5x is a re-cut
     s = suggest([mk("short", duration=800.0), mk("long", duration=1199.0)], kind="contained")
     assert "split_first" not in s.flags

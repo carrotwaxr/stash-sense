@@ -36,7 +36,7 @@ from duplicates import audio, frames, health, keeper, sprites
 from duplicates.candidates import Candidate, generate
 from duplicates.sets import Item, build_items
 from duplicates.sprites import SPRITE_STRONG
-from duplicates.verdict import (AUDIO_SAME, AUDIO_STRONG, FRAME_CLASSES, KEYFRAME_STRONG, PairEvidence,
+from duplicates.verdict import (AUDIO_STRONG, FRAME_CLASSES, KEYFRAME_STRONG, PairEvidence,
                                 keyframe_window, keyframes, pair_class)
 
 logger = logging.getLogger(__name__)
@@ -259,12 +259,13 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
     @staticmethod
     def _alignment(cand: Candidate, ev: PairEvidence, fa: _File, fb: _File) -> Optional[tuple[list, float]]:
         """(span of file a [start, end], offset_s with b time = a time + offset_s) to compare frames over, or None
-        without a reliable alignment: the index overlap's longest piece, else the head audio when it matches."""
+        without a reliable alignment: the index overlap's longest piece, else the head audio when it matches strongly."""
         o = ev.overlap or {}
         if (o.get("offset_s") is not None and o.get("span_a")
                 and (fa.oshash, fb.oshash) == (cand.file_a, cand.file_b)):
             return list(o["span_a"]), float(o["offset_s"])
-        if ev.ber is not None and ev.ber < AUDIO_SAME and ev.ber_offset_s is not None:
+        # grey head audio aligns wrongly (by minutes on 117586), so only a strong match gives the offset
+        if ev.ber is not None and ev.ber < AUDIO_STRONG and ev.ber_offset_s is not None:
             offset = 0.0 - ev.ber_offset_s     # the audio's offset is how far into a file b starts
             dur_a, dur_b = fa.stash.get("duration"), fb.stash.get("duration")
             if not dur_a or not dur_b:
