@@ -139,19 +139,22 @@ def _index_coverage(store, scenes: list[dict], skip: set[str]) -> dict[str, dict
     return out
 
 
-def _redundant(file: dict, coverage, covering: list[dict], files: dict[str, dict]) -> bool:
+def _redundant(file: dict, coverage, covering: list[dict], files: dict[str, dict],
+               upscale: keeper.UpscaleRules = keeper.DEFAULT_UPSCALE_RULES) -> bool:
     if not covering or not _covers(coverage, GUARD_S, (file.get("duration") or 0) - GUARD_S):
         return False
-    long_features = keeper.FileFeatures.from_stash_file(file)
+    long_features = keeper.FileFeatures.from_stash_file(file, upscale)
     return all(
         # kind="contained": a shorter file inside a longer one says nothing about completeness
-        keeper.better(keeper.FileFeatures.from_stash_file(files[c["file_id"]]), long_features, kind="contained")[0] != "b"
+        keeper.better(keeper.FileFeatures.from_stash_file(files[c["file_id"]], upscale), long_features,
+                      kind="contained", upscale=upscale)[0] != "b"
         for c in covering)
 
 
-async def generate(stash, store, excluded: set[str]) -> list[SplitCandidate]:
+async def generate(stash, store, excluded: set[str],
+                   upscale: keeper.UpscaleRules = keeper.DEFAULT_UPSCALE_RULES) -> list[SplitCandidate]:
     """Split candidates, none an excluded scene or an output of an earlier split. ``store`` is the content index, or
-    None (coverage is then empty)."""
+    None (coverage is then empty). ``upscale`` is the user's upscale settings, for the redundant check."""
     skip = {str(e) for e in excluded} | await _split_outputs(stash)
     out: dict[str, SplitCandidate] = {}
     for s in await _load_scenes(stash, MIN_DURATION_S):
@@ -167,5 +170,5 @@ async def generate(stash, store, excluded: set[str]) -> list[SplitCandidate]:
             c = out.setdefault(sid, SplitCandidate(sid, held["file"], title=titles.get(sid, "")))
             c.covering = sorted(held["covering"], key=lambda x: (x["start"], int(x["scene_id"])))
             c.coverage = _merge(held["ranges"])
-            c.redundant = _redundant(c.file, c.coverage, c.covering, held["files"])
+            c.redundant = _redundant(c.file, c.coverage, c.covering, held["files"], upscale)
     return sorted(out.values(), key=lambda c: int(c.scene_id))

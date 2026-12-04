@@ -13,8 +13,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "api"))
 
-from duplicates.keeper import FileFeatures, suggest  # noqa: E402
+from duplicates.keeper import FileFeatures, UpscaleRules, suggest  # noqa: E402
 
+# The owner's curation settings, under which the picks were made: keep the best original and the best upscale,
+# guess upscales from codec and size. The fixture stores the two name flags, so the patterns play no part.
+OWNER_UPSCALE = UpscaleRules(policy="keep_both", codec_guess=True)
 FIXTURE = ROOT / "api" / "tests" / "fixtures" / "dupes_keeper_regression.jsonl"
 REPORT = ROOT / "docs" / "research" / "dupes-keeper-regression.md"
 OUTCOMES = ("agree", "superset", "tie", "deferred", "disagree")
@@ -55,7 +58,7 @@ def score(records: list[dict]) -> list[dict]:
     scored = []
     for rec in sorted(records, key=lambda r: (r["kind"], r["id"])):
         files = [_features("a", rec["a"]), _features("b", rec["b"])]
-        s = suggest(files, kind=rec["kind"])
+        s = suggest(files, kind=rec["kind"], upscale=OWNER_UPSCALE)
         reason = s.reason
         if rec["kind"] == "duplicate":
             pick = rec["pick"]
@@ -119,6 +122,9 @@ def render(scored: list[dict]) -> str:
         "`api/tests/fixtures/dupes_keeper_regression.jsonl`: one record per decided pair, anonymized to codec, "
         "resolution, bit rate, frame rate, duration, size, container and the two upscale flags (no names, paths or "
         "hashes). The two files of each record are keyed `a` and `b`.",
+        "",
+        "The keeper runs with the owner's upscale settings: Upscale handling is `keep_both` and Guess upscales from "
+        "codec and size is on (see `docs/features/curation-settings.md`).",
         "",
         "Outcomes:",
         "",

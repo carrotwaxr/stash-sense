@@ -1,4 +1,5 @@
-"""Curation settings shared through Stash (#125): the exclusion list and disfavored formats.
+"""Curation settings shared through Stash (#125): the exclusion list, disfavored formats, quality flags and
+AI upscale handling.
 
 They live in the stash-sense plugin's settings in Stash, so any tool with a
 Stash API key can read them from ``configuration { plugins }``. Each value is
@@ -16,6 +17,14 @@ import asyncio
 import time
 from dataclasses import asdict, dataclass
 
+from duplicates.keeper import (
+    DEFAULT_UPSCALE_PATTERNS,
+    DEFAULT_UPSCALE_POLICY,
+    UPSCALE_POLICIES,
+    UpscaleRules,
+    split_patterns,
+)
+
 PLUGIN_ID = "stash-sense"
 
 KEY_TAGS = "excludeTagIds"
@@ -25,6 +34,10 @@ KEY_CODECS = "disfavoredVideoCodecs"
 KEY_CONTAINERS = "disfavoredContainers"
 KEY_QUALITY_REPORT_ONLY = "qualityReportOnly"
 KEY_QUALITY_PERCENTILE = "qualityPeerPercentile"
+# AI upscales in duplicate detection (#130): the policy, the name patterns and the codec-and-size guess.
+KEY_UPSCALE_POLICY = "upscalePolicy"
+KEY_UPSCALE_PATTERNS = "upscalePatterns"
+KEY_UPSCALE_CODEC_GUESS = "upscaleCodecGuess"
 # Quality flag -> the setting holding the one work-queue group id for it (#133).
 QUALITY_GROUP_KEYS = {
     "broken": "qualityGroupBroken",
@@ -105,6 +118,16 @@ def _parse_percentile(value) -> float:
     return min(MAX_QUALITY_PERCENTILE, max(MIN_QUALITY_PERCENTILE, v))
 
 
+def _parse_upscale_policy(value) -> str:
+    s = str(value or "").strip().lower()
+    return s if s in UPSCALE_POLICIES else DEFAULT_UPSCALE_POLICY
+
+
+def _parse_upscale_patterns(value) -> tuple[str, ...]:
+    """Unset or blank means the default patterns."""
+    return split_patterns(value) or DEFAULT_UPSCALE_PATTERNS
+
+
 def _jsonable(v):
     return [_jsonable(x) for x in v] if isinstance(v, (tuple, list)) else v
 
@@ -120,6 +143,9 @@ class CurationSettings:
     # (flag, group id) pairs; frozen dataclass, so no dict. See quality_groups.
     quality_group_ids: tuple[tuple[str, str], ...] = ()
     quality_peer_percentile: float = DEFAULT_QUALITY_PERCENTILE
+    upscale_policy: str = DEFAULT_UPSCALE_POLICY
+    upscale_patterns: tuple[str, ...] = DEFAULT_UPSCALE_PATTERNS
+    upscale_codec_guess: bool = False
 
     @classmethod
     def from_plugin_config(cls, cfg: dict | None) -> CurationSettings:
@@ -138,7 +164,15 @@ class CurationSettings:
             quality_report_only=_parse_bool(cfg.get(KEY_QUALITY_REPORT_ONLY), True),
             quality_group_ids=tuple(groups),
             quality_peer_percentile=_parse_percentile(cfg.get(KEY_QUALITY_PERCENTILE)),
+            upscale_policy=_parse_upscale_policy(cfg.get(KEY_UPSCALE_POLICY)),
+            upscale_patterns=_parse_upscale_patterns(cfg.get(KEY_UPSCALE_PATTERNS)),
+            upscale_codec_guess=_parse_bool(cfg.get(KEY_UPSCALE_CODEC_GUESS), False),
         )
+
+    @property
+    def upscale_rules(self) -> UpscaleRules:
+        """The upscale settings in the form the duplicate keeper takes."""
+        return UpscaleRules(self.upscale_policy, self.upscale_patterns, self.upscale_codec_guess)
 
     @property
     def quality_groups(self) -> dict[str, str]:

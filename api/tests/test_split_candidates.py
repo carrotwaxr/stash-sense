@@ -131,6 +131,17 @@ async def test_one_worse_covering_file_makes_it_not_redundant(stash, tmp_path):
     assert c.coverage == [(0, 2400)]
 
 
+async def test_redundant_follows_the_upscale_setting(stash, tmp_path):
+    from duplicates.keeper import UpscaleRules
+    store, _ = _whole(stash, tmp_path)
+    b = next(f for f in stash.files.values() if f["path"] == "/lib/b.mp4")
+    b.update(path="/lib/b_upscaled.mp4", basename="b_upscaled.mp4")
+    (c,) = await candidates.generate(stash, store, set())
+    assert c.redundant      # by default an upscale is just another copy, here as good as the long file
+    (c,) = await candidates.generate(stash, store, set(), upscale=UpscaleRules(policy="keep_original"))
+    assert not c.redundant  # the long original beats the upscaled part, so it is worth keeping
+
+
 async def test_guards_may_stay_uncovered(stash, tmp_path):
     long_id, lf = _scene(stash, "holder", 60)      # 3600 s, guards 0-150 and 3450-3600
     pairs = []

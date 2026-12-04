@@ -1,11 +1,14 @@
 """Pairwise keeper rules for duplicate detection v2 (#130).
 
 `better(a, b)` says which of two files is the better one to keep and why. The rules, in order: a rip loses;
-an AI upscale loses to the original; more effective detail; a disfavored codec or container loses a near tie;
-bits per pixel; frame rate; duration (duplicates only); container. Reasons are short plain sentences and only
-the disfavored rule may name a codec.
+an AI upscale loses to the original (unless the upscale policy is "none"); more effective detail; a disfavored
+codec or container loses a near tie; bits per pixel; frame rate; duration (duplicates only); container. Reasons
+are short plain sentences and only the disfavored rule may name a codec.
+
+How upscales are found and treated comes from `UpscaleRules`, built from the user's curation settings.
 """
 
+import functools
 import os
 import re
 from dataclasses import dataclass
@@ -14,8 +17,7 @@ from dataclasses import dataclass
 CODEC_EFF = {"hevc": 1.6, "av1": 1.7, "vp9": 1.4, "h264": 1.0, "vc1": 0.8, "wmv3": 0.8, "mpeg4": 0.6, "msmpeg4v3": 0.6,
              "msmpeg4v2": 0.55, "wmv2": 0.55, "wmv1": 0.5, "rv40": 0.7, "rv30": 0.6, "mpeg2video": 0.5, "mpeg1video": 0.4}
 UNKNOWN_CODEC_EFF = 0.8
-UPNAME_RE = re.compile(r"upscal|_\d{3,4}p_\d{8}|tvai|topaz|starlight|proteus|\bai[ -]?enhanced", re.I)
-ENCODER_RE = re.compile(r"topaz|tvai|video ai", re.I)
+ENCODER_RE = re.compile(r"topaz|tvai|video ai", re.I)  # always on, whatever the patterns say
 GOOD_CONTAINERS = {"mp4", "m4v", "mkv"}
 UPSCALE_CODECS = {"av1"}  # the size/pixel guess is only trusted for av1; hevc and vp9 releases at HD are real
 
@@ -26,6 +28,95 @@ DURATION_GAP = 60.0
 BITS_PER_PIXEL_FLOOR = 0.08  # bits per pixel per frame a file needs to hold its resolution
 SPLIT_FIRST_RATIO = 1.5  # a contained pair whose long file is this much longer than the short one is a multi-scene file
 UPSCALE_PIXEL_RATIO = 1.2
+
+# How the keeper treats an AI upscale:
+#   none           an upscale is just another copy; quality alone decides
+#   keep_original  an upscale always loses to an original, and only the winner is kept
+#   keep_both      an upscale loses to an original, and the best original and the best upscale are both kept
+UPSCALE_POLICIES = ("none", "keep_original", "keep_both")
+DEFAULT_UPSCALE_POLICY = "none"
+# Each pattern is a case-insensitive regex searched in the file name, or in the whole path when it contains a
+# "/". A pattern that is not a valid regex is matched as plain text. `_\d{3,4}p_\d{8}` is the Topaz Video AI
+# stamp (`_2160p_20240131`), `_scale_\d+(\.\d+)?x` the older Topaz Video Enhance AI one (`_scale_2x_ahq-12`).
+# The last one is the folder rule: an "/upscaled/" folder, unless "/originals" is in the path too.
+DEFAULT_UPSCALE_PATTERNS = (
+    "upscal", "topaz", "tvai", "starlight", "proteus", r"\bai[ -]?enhanced", r"_\d{3,4}p_\d{8}",
+    r"_scale_\d+(\.\d+)?x", r"^(?!.*/originals).*/upscaled/",
+)
+
+
+def split_patterns(value) -> tuple[str, ...]:
+    """Patterns from a comma-separated string (or a list). A comma inside (), [] or {} belongs to its pattern,
+    as does a comma after a backslash, so `_\\d{3,4}p` stays whole. Blanks and repeats are dropped."""
+    if value is None:
+        return ()
+    if isinstance(value, (list, tuple)):
+        items = [str(v) for v in value]
+    else:
+        items, buf, depth, escaped = [], [], 0, False
+        for ch in str(value):
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+            elif ch == "," and depth == 0:
+                items.append("".join(buf))
+                buf = []
+                continue
+            buf.append(ch)
+        items.append("".join(buf))
+        # an unclosed bracket swallowed later commas: such a piece is no regex, so split it plainly
+        items = [part for item in items for part in (item.split(",") if "," in item and not _valid(item)
+                                                     else [item])]
+    out: list[str] = []
+    for item in items:
+        s = item.strip()
+        if s and s not in out:
+            out.append(s)
+    return tuple(out)
+
+
+def _valid(pattern: str) -> bool:
+    try:
+        re.compile(pattern)
+    except re.error:
+        return False
+    return True
+
+
+@functools.lru_cache(maxsize=32)
+def _compiled(patterns: tuple[str, ...]) -> tuple[tuple[re.Pattern, ...], tuple[re.Pattern, ...]]:
+    """(file name patterns, path patterns)."""
+    name, path = [], []
+    for p in patterns:
+        try:
+            rx = re.compile(p, re.I)
+        except re.error:
+            rx = re.compile(re.escape(p), re.I)
+        (path if "/" in p else name).append(rx)
+    return tuple(name), tuple(path)
+
+
+@dataclass(frozen=True)
+class UpscaleRules:
+    """The user's upscale settings: the policy, the name patterns and the codec-and-size guess."""
+
+    policy: str = DEFAULT_UPSCALE_POLICY
+    patterns: tuple[str, ...] = DEFAULT_UPSCALE_PATTERNS
+    codec_guess: bool = False
+
+    def name_match(self, basename: str) -> bool:
+        return any(rx.search(basename) for rx in _compiled(self.patterns)[0])
+
+    def path_match(self, path: str) -> bool:
+        return any(rx.search(path) for rx in _compiled(self.patterns)[1])
+
+
+DEFAULT_UPSCALE_RULES = UpscaleRules()
 
 
 @dataclass(frozen=True)
@@ -45,7 +136,8 @@ class FileFeatures:
     rip: bool = False  # filled by #133
 
     @classmethod
-    def from_stash_file(cls, f: dict) -> "FileFeatures":
+    def from_stash_file(cls, f: dict, upscale: UpscaleRules = DEFAULT_UPSCALE_RULES) -> "FileFeatures":
+        """Features of a Stash file; `upscale.patterns` decide the two upscale flags."""
         path = f.get("path") or ""
         base = f.get("basename") or os.path.basename(path)
         key = ""
@@ -63,8 +155,8 @@ class FileFeatures:
             duration=float(f.get("duration") or 0),
             size=int(f.get("size") or 0),
             ext=os.path.splitext(base)[1].lstrip(".").lower(),
-            upscale_name=bool(UPNAME_RE.search(base)),
-            upscale_path="/upscaled/" in path and "/originals" not in path,
+            upscale_name=upscale.name_match(base),
+            upscale_path=upscale.path_match(path),
             encoder=f.get("encoder") or "",
         )
 
@@ -73,11 +165,14 @@ def _px(f: FileFeatures) -> int:
     return (f.width or 0) * (f.height or 0)
 
 
-def is_upscale(f: FileFeatures, siblings: list[FileFeatures]) -> bool:
-    """Whether `f` looks like an AI upscale of one of its siblings (`f` itself in the list is ignored)."""
+def is_upscale(f: FileFeatures, siblings: list[FileFeatures], *, codec_guess: bool = False) -> bool:
+    """Whether `f` looks like an AI upscale of one of its siblings (`f` itself in the list is ignored).
+
+    The name and path flags and the encoder tag always count. `codec_guess` adds the guess from codec and size:
+    an av1 file with 1.2x the pixels of every non-av1 sibling, or larger than every sibling."""
     if f.upscale_name or f.upscale_path or (f.encoder and ENCODER_RE.search(f.encoder)):
         return True
-    if f.codec not in UPSCALE_CODECS:
+    if not codec_guess or f.codec not in UPSCALE_CODECS:
         return False
     others = [s for s in siblings if s is not f and not (f.key and s.key == f.key)]
     plain = [s for s in others if s.codec not in UPSCALE_CODECS]
@@ -116,6 +211,7 @@ def better(
     disfavored_codecs: frozenset[str] | set[str] = frozenset(),
     disfavored_containers: frozenset[str] | set[str] = frozenset(),
     siblings: list[FileFeatures] | None = None,
+    upscale: UpscaleRules = DEFAULT_UPSCALE_RULES,
 ) -> tuple[str, str]:
     """Which of two files to keep: ("a" | "b" | "tie", reason). `siblings` is the whole set for `is_upscale`."""
 
@@ -126,11 +222,12 @@ def better(
     if a.rip != b.rip:
         return win(b.rip, "keeps the clean file: the other file is a rip")
 
-    # 2. an upscale loses to the original
-    ua = is_upscale(a, siblings if siblings is not None else [b])
-    ub = is_upscale(b, siblings if siblings is not None else [a])
-    if ua != ub:
-        return win(ub, "keeps the original: the other file is an AI upscale")
+    # 2. an upscale loses to the original (not under the "none" policy)
+    if upscale.policy != "none":
+        ua = is_upscale(a, siblings if siblings is not None else [b], codec_guess=upscale.codec_guess)
+        ub = is_upscale(b, siblings if siblings is not None else [a], codec_guess=upscale.codec_guess)
+        if ua != ub:
+            return win(ub, "keeps the original: the other file is an AI upscale")
 
     # 3. effective detail
     (ea, ba), (eb, bb) = _detail(a), _detail(b)
@@ -197,12 +294,13 @@ def suggest(
     health: dict[str, str] | None = None,
     disfavored_codecs: frozenset[str] | set[str] = frozenset(),
     disfavored_containers: frozenset[str] | set[str] = frozenset(),
+    upscale: UpscaleRules = DEFAULT_UPSCALE_RULES,
 ) -> KeeperSuggestion:
     """Which files of a duplicate set to keep. Sorted by key first, so the card order never matters."""
     fs = sorted(files, key=lambda f: f.key)
     health = health or {}
     kw = dict(kind=kind, disfavored_codecs=disfavored_codecs, disfavored_containers=disfavored_containers,
-              siblings=fs)
+              siblings=fs, upscale=upscale)
 
     def failed(f: FileFeatures) -> bool:
         return health.get(f.key, "ok") in BAD_HEALTH
@@ -241,10 +339,13 @@ def suggest(
 
     flags: list[str] = []
     prefix = ""
-    ups = [f for f in healthy if is_upscale(f, fs)]
-    originals = [f for f in healthy if f not in ups]
     best_overall = fold(fs)
 
+    if upscale.policy == "keep_both":
+        ups = [f for f in healthy if is_upscale(f, fs, codec_guess=upscale.codec_guess)]
+        originals = [f for f in healthy if f not in ups]
+    else:
+        ups = originals = []
     if ups and originals:
         keep = [fold(originals), fold(ups)]
         flags.append("upscale_pair")

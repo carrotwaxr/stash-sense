@@ -85,7 +85,7 @@ The review list shows the strongest cards first: duplicates, then contained, the
 The card suggests one file to keep and says why in a sentence. The rules run in this order, and the first one that separates the files decides:
 
 1. A rip loses to a clean file. (Rips are not flagged yet, so this rule rarely fires.)
-2. An AI upscale loses to its original.
+2. An AI upscale loses to its original, when **Upscale handling** is set to keep the original or keep both. With the default, no special treatment, this rule is skipped.
 3. The file with more real detail wins. This weighs the pixels against the bit rate, and counts hevc and av1 as more efficient than h264.
 4. A codec or container you disfavored loses, but only when the detail is about equal.
 5. More bits per pixel wins, since that is a cleaner picture with fewer blocks.
@@ -97,13 +97,27 @@ If nothing separates the files, the card says they are practically equal and kee
 
 A few cases keep two files:
 
-- **An upscale pair.** If a set holds both an original and an upscale, Stash Sense keeps the best of each and deletes the other copies. A single scene holding just an original and its upscale gets no card, since there is nothing to change.
+- **An upscale pair.** Only when **Upscale handling** is set to keep both. If a set holds both an original and an upscale, Stash Sense keeps the best of each and deletes the other copies. A single scene holding just an original and its upscale gets no card, since there is nothing to change.
 - **A longer file that is worse.** If the best file is much shorter than another copy, the longest file is kept too, because it may hold extra content, such as a supercut. You decide.
 - **A contained scene that is better.** If the short file is strictly better quality than the longer cut that holds it, both stay. See [Contained cards](#contained-cards).
 
-An AI upscale is detected from the file name, the folder, the encoder tag, or an av1 file much larger in pixels or size than its siblings. hevc and vp9 files are never flagged by size alone, since real HD releases use them.
+The disfavored codecs and containers come from the format settings in [Curation Settings](curation-settings.md). They only break near ties. They never override a clear difference in quality.
 
-The disfavored codecs and containers come from the exclusion and format settings in [Curation Settings](curation-settings.md). They only break near ties. They never override a clear difference in quality.
+### AI upscales
+
+How an upscale is treated is your choice, under **Upscale handling** in [Curation Settings](curation-settings.md#ai-upscales):
+
+| Setting | What happens |
+| --- | --- |
+| No special treatment (default) | An upscale is just another copy. The rules above decide, so a sharp upscale can win over its original. |
+| Keep the original | An upscale always loses to an original. Only the winner is kept. |
+| Keep both | An upscale loses to an original, and the set keeps the best original and the best upscale. |
+
+An AI upscale is found by:
+
+- the **upscale name patterns**, matched against the file name or the folder;
+- an encoder tag from Topaz Video AI, always on;
+- with **Guess upscales from codec and size** turned on, an av1 file with at least 1.2 times the pixels of every non-av1 copy, or larger than every other copy. hevc and vp9 files are never flagged this way, since real HD releases use them. This is off by default.
 
 ### Health check
 

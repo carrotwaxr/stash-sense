@@ -1,10 +1,21 @@
 """Pairwise keeper rules (#130): one test per rule, each checks the winner and that the reason names the rule."""
 
 import itertools
+import re
 
-from duplicates.keeper import FileFeatures, better, is_upscale, suggest
+from duplicates.keeper import (
+    DEFAULT_UPSCALE_PATTERNS,
+    FileFeatures,
+    UpscaleRules,
+    better,
+    is_upscale,
+    split_patterns,
+    suggest,
+)
 
 CODEC_NAMES = ("h264", "hevc", "av1", "vp9", "mpeg4", "wmv", "vc1", "mpeg2")
+# The owner's settings: the behavior from before the upscale settings existed.
+OWNER = UpscaleRules(policy="keep_both", codec_guess=True)
 
 
 def mk(key, **kw):
@@ -17,8 +28,8 @@ def mk(key, **kw):
 def test_original_beats_named_upscale():
     up = mk("up", codec="av1", width=3840, height=2160, bit_rate=20_000_000, upscale_name=True)
     orig = mk("orig", codec="h264", width=1920, height=1080)
-    assert better(up, orig)[0] == "b"
-    who, why = better(orig, up)
+    assert better(up, orig, upscale=OWNER)[0] == "b"
+    who, why = better(orig, up, upscale=OWNER)
     assert who == "a"
     assert "upscale" in why and "original" in why
 
@@ -26,29 +37,29 @@ def test_original_beats_named_upscale():
 def test_upscale_detected_by_file():
     h264 = mk("h", codec="h264", width=1920, height=1080, size=1_000_000_000)
     av1_big = mk("x", codec="av1", width=3840, height=2160, size=600_000_000)
-    assert is_upscale(av1_big, [h264])
-    assert not is_upscale(h264, [av1_big])
+    assert is_upscale(av1_big, [h264], codec_guess=True)
+    assert not is_upscale(h264, [av1_big], codec_guess=True)
     # same pixels, smaller file: a space re-encode
     av1_same = mk("y", codec="av1", size=400_000_000)
-    assert not is_upscale(av1_same, [h264])
+    assert not is_upscale(av1_same, [h264], codec_guess=True)
     # a studio 4K h264 is never flagged by pixels alone
     studio = mk("s", codec="h264", width=3840, height=2160)
-    assert not is_upscale(studio, [h264])
+    assert not is_upscale(studio, [h264], codec_guess=True)
     # an av1 with no non-av1 sibling has nothing to be an upscale of
-    assert not is_upscale(av1_big, [mk("z", codec="av1")])
+    assert not is_upscale(av1_big, [mk("z", codec="av1")], codec_guess=True)
     # flags and encoder tag
     assert is_upscale(mk("n", upscale_name=True), [h264])
     assert is_upscale(mk("p", upscale_path=True), [h264])
     assert is_upscale(mk("e", encoder="Lavf; Topaz Video AI 3.4"), [h264])
     assert not is_upscale(mk("e2", encoder="Lavf58.76"), [h264])
     # the file itself in the sibling list is ignored
-    assert not is_upscale(h264, [h264, av1_same])
+    assert not is_upscale(h264, [h264, av1_same], codec_guess=True)
 
 
 def test_upscale_by_file_decides_a_pair():
     h264 = mk("h")
     av1_big = mk("x", codec="av1", width=3840, height=2160, bit_rate=30_000_000, size=900_000_000)
-    who, why = better(av1_big, h264)
+    who, why = better(av1_big, h264, upscale=OWNER)
     assert who == "b" and "upscale" in why
 
 
@@ -128,7 +139,7 @@ def test_no_codec_mention_when_lists_empty():
     ]
     for a, b in pairs:
         for x, y in ((a, b), (b, a)):
-            why = better(x, y)[1].lower()
+            why = better(x, y, upscale=OWNER)[1].lower()
             assert why
             assert not any(c in why for c in CODEC_NAMES), why
 
@@ -176,7 +187,7 @@ def test_set_keeps_one_file():
 
 def test_upscale_set_keeps_two():
     up = mk("up", codec="av1", width=3840, height=2160, bit_rate=20_000_000, upscale_name=True)
-    s = suggest([up, _720("o2"), mk("o1")])
+    s = suggest([up, _720("o2"), mk("o1")], upscale=OWNER)
     assert set(s.keep) == {"up", "o1"}
     assert s.delete == ["o2"]
     assert "upscale_pair" in s.flags
@@ -263,9 +274,125 @@ def test_tie_flagged():
 def test_hevc_not_upscale_by_size():
     small = mk("s", codec="h264", width=720, height=406, size=300_000_000)
     hevc = mk("h", codec="hevc", width=1920, height=1080, size=900_000_000)
-    assert not is_upscale(hevc, [small])
+    assert not is_upscale(hevc, [small], codec_guess=True)
     vp9 = mk("v", codec="vp9", width=1920, height=1080, size=900_000_000)
-    assert not is_upscale(vp9, [small])
+    assert not is_upscale(vp9, [small], codec_guess=True)
     half = mk("m", codec="h264", width=960, height=540, size=300_000_000)
     av1 = mk("a", codec="av1", width=1920, height=1080, size=900_000_000)
-    assert is_upscale(av1, [half])
+    assert is_upscale(av1, [half], codec_guess=True)
+
+
+# ---- upscale settings ----
+
+def _orig_and_upscale():
+    up = mk("up", codec="av1", width=3840, height=2160, bit_rate=20_000_000, upscale_name=True)
+    return up, [up, _720("o2"), mk("o1")]
+
+
+def test_policy_none_treats_an_upscale_as_any_copy():
+    up, files = _orig_and_upscale()
+    # the default: no upscale rule, so the 4K file wins on detail and nothing is kept as a pair
+    assert UpscaleRules().policy == "none"
+    who, why = better(up, mk("o1"))
+    assert who == "a" and "upscale" not in why
+    s = suggest(files)
+    assert s.keep == ["up"] and s.delete == ["o1", "o2"]
+    assert "upscale_pair" not in s.flags
+
+
+def test_policy_keep_original_drops_the_upscale():
+    up, files = _orig_and_upscale()
+    rules = UpscaleRules(policy="keep_original")
+    who, why = better(up, mk("o1"), upscale=rules)
+    assert who == "b" and "upscale" in why
+    s = suggest(files, upscale=rules)
+    assert s.keep == ["o1"] and s.delete == ["o2", "up"]
+    assert "upscale_pair" not in s.flags
+    # the reason compares the keeper with the runner-up, the 720p original
+    assert "upscale" not in s.reason.lower()
+    s = suggest([up, mk("o1")], upscale=rules)
+    assert s.keep == ["o1"] and s.reason == "Keeps the original: the other file is an AI upscale"
+
+
+def test_policy_keep_both_keeps_best_original_and_best_upscale():
+    _, files = _orig_and_upscale()
+    s = suggest(files, upscale=UpscaleRules(policy="keep_both"))
+    assert s.keep == ["o1", "up"] and s.delete == ["o2"]
+    assert s.flags == ["upscale_pair"]
+    assert s.reason.startswith("Keeps the best original and the best AI upscale")
+
+
+def test_codec_guess_is_off_by_default():
+    h264 = mk("h")
+    av1_big = mk("x", codec="av1", width=3840, height=2160, bit_rate=30_000_000, size=900_000_000)
+    assert not is_upscale(av1_big, [h264])
+    assert is_upscale(av1_big, [h264], codec_guess=True)
+    # keep_both without the guess: the av1 file is not an upscale, so it simply wins on detail
+    s = suggest([h264, av1_big], upscale=UpscaleRules(policy="keep_both"))
+    assert s.keep == ["x"] and "upscale_pair" not in s.flags
+    s = suggest([h264, av1_big], upscale=UpscaleRules(policy="keep_both", codec_guess=True))
+    assert s.keep == ["h", "x"] and s.flags == ["upscale_pair"]
+    # the encoder tag is always on
+    assert is_upscale(mk("t", encoder="Lavf; Topaz Video AI 3.4"), [h264])
+
+
+def _file(path, **kw):
+    return {"path": path, "basename": path.rsplit("/", 1)[-1], **kw}
+
+
+def test_split_patterns_keeps_commas_inside_brackets():
+    assert split_patterns(r" upscal , _\d{3,4}p_\d{8},, [a,b]x , (c|d,e) ") == (
+        "upscal", r"_\d{3,4}p_\d{8}", "[a,b]x", "(c|d,e)")
+    assert split_patterns("") == () and split_patterns(None) == ()
+    assert split_patterns(["a", " b ", "a"]) == ("a", "b")
+
+
+def test_default_patterns_match_the_old_rules():
+    old_name = re.compile(r"upscal|_\d{3,4}p_\d{8}|tvai|topaz|starlight|proteus|\bai[ -]?enhanced", re.I)
+    names = ["Scene_upscaled.mkv", "x_2160p_20240131.mp4", "x_216p_2024013.mp4", "a TVAI b.mp4", "topaz.mp4",
+             "Starlight.mkv", "proteus-v4.mp4", "AI Enhanced.mp4", "ai-enhanced.mp4", "aienhanced.mp4",
+             "maienhanced.mp4", "plain.mp4", "upscal.avi"]
+    for name in names:
+        f = FileFeatures.from_stash_file(_file("/lib/" + name))
+        assert f.upscale_name == bool(old_name.search(name)), name
+    for path in ["/lib/upscaled/a.mp4", "/lib/upscaled/originals/a.mp4", "/lib/originals/upscaled/a.mp4",
+                 "/lib/x/a.mp4", "/upscaled/a.mp4"]:
+        old_path = "/upscaled/" in path and "/originals" not in path
+        assert FileFeatures.from_stash_file(_file(path)).upscale_path == old_path, path
+    assert UpscaleRules().patterns == DEFAULT_UPSCALE_PATTERNS
+
+
+def test_old_topaz_scale_stamp_is_an_upscale():
+    """Topaz Video Enhance AI names its output `_scale_<N>x_<model>-<ver>`; this one was missed before."""
+    name = "02 Star E Knight - Little White Chicks Big Black Monster Dicks 13_scale_2x_ahq-12.mp4"
+    up = FileFeatures.from_stash_file(_file("/lib/" + name, video_codec="hevc", width=1440, height=1080,
+                                            frame_rate=59.94, bit_rate=8_000_000, size=900_000_000,
+                                            fingerprints=[{"type": "oshash", "value": "up"}]))
+    assert up.upscale_name
+    orig = mk("orig", codec="av1", width=704, height=480, bit_rate=1_500_000, size=200_000_000)
+    assert is_upscale(up, [orig]) and not is_upscale(orig, [up], codec_guess=True)
+    who, why = better(up, orig, upscale=OWNER)
+    assert who == "b" and "upscale" in why
+    assert suggest([up, orig], upscale=UpscaleRules(policy="keep_original")).keep == ["orig"]
+    # fractional scales and any case
+    for stamp in ("x_scale_1.5x_prob-3.mp4", "x_SCALE_4X_amq-13.mkv"):
+        assert FileFeatures.from_stash_file(_file("/lib/" + stamp)).upscale_name, stamp
+    assert not FileFeatures.from_stash_file(_file("/lib/x_scale_model.mp4")).upscale_name
+
+
+def test_custom_patterns():
+    rules = UpscaleRules(policy="keep_both", patterns=("remaster", "[4k", "/ai/"))
+    # a custom name pattern; the defaults are gone
+    assert FileFeatures.from_stash_file(_file("/lib/Scene REMASTER.mp4"), upscale=rules).upscale_name
+    assert not FileFeatures.from_stash_file(_file("/lib/Scene_upscaled.mp4"), upscale=rules).upscale_name
+    assert not FileFeatures.from_stash_file(_file("/lib/upscaled/a.mp4"), upscale=rules).upscale_path
+    # an invalid regex is matched as plain text
+    assert FileFeatures.from_stash_file(_file("/lib/Scene [4K].mp4"), upscale=rules).upscale_name
+    assert not FileFeatures.from_stash_file(_file("/lib/Scene 4K.mp4"), upscale=rules).upscale_name
+    # a pattern with a slash is matched against the whole path, the others against the file name only
+    assert FileFeatures.from_stash_file(_file("/lib/AI/a.mp4"), upscale=rules).upscale_path
+    assert not FileFeatures.from_stash_file(_file("/lib/remaster/a.mp4"), upscale=rules).upscale_name
+    # no patterns at all: only the encoder tag (and the codec guess when on) can find an upscale
+    bare = UpscaleRules(policy="keep_both", patterns=())
+    f = FileFeatures.from_stash_file(_file("/lib/upscaled/x_upscaled.mp4"), upscale=bare)
+    assert not f.upscale_name and not f.upscale_path

@@ -241,7 +241,8 @@ class SceneSplitsAnalyzer(BaseAnalyzer):
         profiles = await asyncio.to_thread(store.profiles)
         aliases = await asyncio.to_thread(store.aliases)
 
-        candidates = await cand_mod.generate(self.stash, content, set(excl.scene_ids))
+        candidates = await cand_mod.generate(self.stash, content, set(excl.scene_ids),
+                                             upscale=excl.settings.upscale_rules)
         self.set_items_total(len(candidates))
 
         pending = {r.target_id: r for r in self.rec_db.get_recommendations(

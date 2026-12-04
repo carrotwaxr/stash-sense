@@ -2,6 +2,8 @@
 
 This is the keeper suggestion (`api/duplicates/keeper.py`) scored against the owner's recorded picks. The set is `api/tests/fixtures/dupes_keeper_regression.jsonl`: one record per decided pair, anonymized to codec, resolution, bit rate, frame rate, duration, size, container and the two upscale flags (no names, paths or hashes). The two files of each record are keyed `a` and `b`.
 
+The keeper runs with the owner's upscale settings: Upscale handling is `keep_both` and Guess upscales from codec and size is on (see `docs/features/curation-settings.md`).
+
 Outcomes:
 
 - **agree**: duplicate pairs: the suggestion keeps exactly the file the owner kept. Contained pairs: the suggestion keeps the short file only when the owner did (`keep_short`), and drops it when the owner chose `long_better`.

@@ -66,12 +66,12 @@ def health_calls(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def exclusion(monkeypatch):
-    state = {"ids": frozenset(), "error": None}
+    state = {"ids": frozenset(), "error": None, "settings": CurationSettings()}
 
     async def current(stash, **kw):
         if state["error"]:
             raise state["error"]
-        return Exclusion(CurationSettings(), state["ids"], 0.0)
+        return Exclusion(state["settings"], state["ids"], 0.0)
 
     monkeypatch.setattr(curation_settings, "current", current)
     return state
@@ -471,12 +471,25 @@ def _two_file_scene(stash, world, second_path, **second):
     return sid
 
 
-async def test_original_and_its_upscale_in_one_scene_make_no_card(stash, db, world, health_calls):
+OWNER = CurationSettings.from_plugin_config({"upscalePolicy": "keep_both", "upscaleCodecGuess": True})
+
+
+async def test_original_and_its_upscale_in_one_scene_make_no_card(stash, db, world, health_calls, exclusion):
     """The keeper keeps both, so the card would change nothing (930 of 1,078 cards on 2026-12-04)."""
+    exclusion["settings"] = OWNER
     _two_file_scene(stash, world, "/lib/upscaled/orig.mp4", codec="av1", width=1280, height=960)
     analyzer, _ = await run(stash, db)
     assert recs(db, status="pending") == []
     assert analyzer.stats["nothing_to_change"] == 1
+
+
+async def test_upscale_without_the_keep_both_setting_makes_a_card(stash, db, world, health_calls):
+    """The default upscale handling is none: the upscale is just a better copy, so the original goes."""
+    _two_file_scene(stash, world, "/lib/upscaled/orig.mp4", codec="av1", width=1280, height=960)
+    await run(stash, db)
+    [rec] = recs(db, status="pending")
+    assert rec.details["suggestion"]["keep"] == ["h-copy"]
+    assert rec.details["suggestion"]["delete"] == ["h-orig"]
 
 
 async def test_a_worse_second_copy_in_one_scene_still_makes_a_card(stash, db, world, health_calls):
@@ -486,8 +499,9 @@ async def test_a_worse_second_copy_in_one_scene_still_makes_a_card(stash, db, wo
     assert rec.details["suggestion"]["delete"] == ["h-copy"]
 
 
-async def test_an_open_card_with_nothing_to_change_is_resolved(stash, db, world, health_calls):
-    sid = _two_file_scene(stash, world, "/lib/upscaled/orig.mp4", codec="av1", width=1280, height=960)
+async def test_an_open_card_with_nothing_to_change_is_resolved(stash, db, world, health_calls, exclusion):
+    exclusion["settings"] = OWNER
+    sid =_two_file_scene(stash, world, "/lib/upscaled/orig.mp4", codec="av1", width=1280, height=960)
     rid = db.create_recommendation(TYPE, "scene_set", f"duplicate:{sid}", {"cls": "duplicate", "scene_ids": [sid]}, 0.9)
     await run(stash, db)
     rec = db.get_recommendation(rid)

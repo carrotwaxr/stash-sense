@@ -201,6 +201,13 @@ class SceneDuplicatesReviewType(ReviewType):
                 raise TargetMissing(f"Scene {sid} no longer exists")
             scenes.append(scene)
         by_scene = {str(s["id"]): s for s in scenes}
+        try:
+            settings = (await curation_settings.current(stash)).settings
+        except Exception as e:
+            logger.warning("Could not read the curation settings, using the defaults: %s", e)
+            settings = curation_settings.CurationSettings()
+        codecs, containers = set(settings.disfavored_video_codecs), set(settings.disfavored_containers)
+        upscale = settings.upscale_rules
 
         # 2. candidates: every file of every scene, keyed by oshash (unique within the set)
         files: list[_File] = []
@@ -211,7 +218,7 @@ class SceneDuplicatesReviewType(ReviewType):
                 if str(f["id"]) in seen_ids:
                     continue
                 seen_ids.add(str(f["id"]))
-                feat = keeper.FileFeatures.from_stash_file(f)
+                feat = keeper.FileFeatures.from_stash_file(f, upscale)
                 key = feat.key or f"id:{f['id']}"
                 if key in used:
                     key = f"{key}@{f['id']}"
@@ -224,17 +231,11 @@ class SceneDuplicatesReviewType(ReviewType):
         content = {f.key: (_fps(f.stash).get("oshash"), int(f.stash.get("size") or 0)) for f in files}
         status = await asyncio.to_thread(_read_health, [c for c in content.values() if c[0]])
         health = {k: status[c] for k, c in content.items() if c in status}
-        try:
-            settings = (await curation_settings.current(stash)).settings
-            codecs, containers = set(settings.disfavored_video_codecs), set(settings.disfavored_containers)
-        except Exception as e:
-            logger.warning("Could not read disfavored formats, using none: %s", e)
-            codecs, containers = set(), set()
 
         # 3. the suggestion
         kind = "contained" if cls == "contained" else "duplicate"
         sug = keeper.suggest([f.feat for f in files], kind=kind, health=health,
-                             disfavored_codecs=codecs, disfavored_containers=containers)
+                             disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale)
         keep_all = cls in KEEP_ALL or sug.held
         long_file = max(files, key=lambda f: (f.feat.duration, f.key)) if cls == "contained" else None
 

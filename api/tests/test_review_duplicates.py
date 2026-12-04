@@ -456,6 +456,31 @@ async def test_no_codec_mention_when_lists_empty(stash, db, monkeypatch):
     assert p.default_option["keep"] == "aaaa" and "hevc" in p.evidence["keeper_reason"]
 
 
+async def test_upscale_settings_decide_the_keeper(stash, db, monkeypatch):
+    # a is the original; b is an AI upscale by its name with more detail
+    s1, s2, fa, fb = pair(stash, a={"codec": "h264"},
+                          b={"path": "/m/b_upscaled.mp4", "codec": "av1", "width": 3840, "height": 2160})
+    rec = rec_for(db, "duplicate", [s1, s2])
+    policy = {}
+
+    async def current(stash, **kw):
+        return Exclusion(CurationSettings.from_plugin_config(policy), frozenset(), 0.0)
+
+    monkeypatch.setattr(curation_settings, "current", current)
+    p = await RT.preview(rec, None, stash)   # default: none, the upscale is just a better copy
+    assert (p.default_option["keep"], p.default_option["keep_extra"]) == ("bbbb", "")
+    policy["upscalePolicy"] = "keep_original"
+    p = await RT.preview(rec, None, stash)
+    assert (p.default_option["keep"], p.default_option["keep_extra"]) == ("aaaa", "")
+    policy["upscalePolicy"] = "keep_both"
+    p = await RT.preview(rec, None, stash)
+    assert (p.default_option["keep"], p.default_option["keep_extra"]) == ("aaaa", "bbbb")
+    # the user's patterns: without a matching pattern the file is not an upscale
+    policy["upscalePatterns"] = "remaster"
+    p = await RT.preview(rec, None, stash)
+    assert (p.default_option["keep"], p.default_option["keep_extra"]) == ("bbbb", "")
+
+
 async def test_target_missing(stash, db):
     s1, s2, fa, fb = pair(stash)
     rec = rec_for(db, "duplicate", [s1, s2])
