@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -1565,11 +1565,12 @@
 <p>Each pair is then checked, in this order:</p>
 <ol>
 <li><strong>Audio fingerprint.</strong> The job compares the soundtracks. A low error rate means the same recording, and it also gives the offset between the two files.</li>
-<li><strong>Keyframes.</strong> The job compares the stored keyframe signatures of both files. This catches the same picture with a different soundtrack.</li>
+<li><strong>Keyframes.</strong> The job compares the stored keyframe signatures of both files. This catches the same picture with a different soundtrack. Keyframes count only when the match lines up at least half of the shorter file and at least 3 keyframes agree. Consecutive scenes cut from one DVD share a few frames at the seam, and that is not the same picture.</li>
 <li><strong>Sprite tiles.</strong> The job compares the tiles of the two sprite sheets. It only does this when audio and keyframes can't settle the pair. Tiles that recur across many scenes of a studio, such as logos and intro cards, are ignored.</li>
 </ol>
 <p>A match on sprites is good evidence. A miss proves nothing. Sprites sample only 81 moments, and a trimmed copy lands on different ones. So a pair with no sprite match is never called different on that alone.</p>
 <p>A pair that shows no evidence at all, because none of the three could be computed, is dropped. There is nothing for you to judge.</p>
+<p>The audio check compares only the first 5 minutes of each file. When the Content Index has matched most of a file's audio against the other file, the index decides. The first 5 minutes of a full movie are another scene, so they can't overrule it.</p>
 <h2 id="the-classes">The classes</h2>
 <p>Every card has a class. The class decides what the card offers and what accept does.</p>
 <table>
@@ -1592,11 +1593,6 @@
 <td>The longer file is never deleted. See <a href="#contained-cards">Contained cards</a>.</td>
 </tr>
 <tr>
-<td><strong>Partial</strong></td>
-<td>A long stretch is shared, but each side has more.</td>
-<td>Nothing changes. Accept only marks it resolved.</td>
-</tr>
-<tr>
 <td><strong>Language variant</strong></td>
 <td>The same picture with another soundtrack.</td>
 <td>Merge the scenes and keep every file.</td>
@@ -1614,6 +1610,14 @@
 </tbody>
 </table>
 <p>A shared music bed or an intro sting is not enough for any class. Pairs that share only that are left out.</p>
+<p>When the index finds only part of two files shared, the pair still gets one of the classes above, or no card:</p>
+<ul>
+<li><strong>Most of both files shared</strong>, at least 60%, with runtimes within 1.5x of each other: a duplicate. It's the same scene with another intro or outro.</li>
+<li><strong>Half the shorter file shared with strong evidence</strong>, meaning a low audio error rate or matching keyframes: a duplicate when the runtimes are within 1.5x, contained when the other file is longer than that.</li>
+<li><strong>Runtimes within 2%</strong>, a quarter of the file shared, and strong evidence: a duplicate. It's the same file that the index matched only in part.</li>
+<li><strong>Anything else</strong> gets no card. That covers compilations reusing part of a scene and episodes of a series behind the same long intro.</li>
+</ul>
+<p>The review list shows the strongest cards first: duplicates, then contained, then the rest.</p>
 <h2 id="how-the-keeper-is-chosen">How the keeper is chosen</h2>
 <p>The card suggests one file to keep and says why in a sentence. The rules run in this order, and the first one that separates the files decides:</p>
 <ol>
