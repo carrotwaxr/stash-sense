@@ -109,7 +109,7 @@ The disfavored codecs and containers come from the exclusion and format settings
 
 Before a card offers to delete anything, the job probes the file it would keep and decodes a few short windows spread through it. A truncated or damaged file fails. A file that fails is never the keeper while a healthy one exists. If no file in the set passes, the card keeps every file and deletes nothing.
 
-Damage in the sound alone, in one or two of the 24 windows, is only a warning: a single bad audio frame is a dropout too short to hear, and the file still counts as healthy. Damage in the picture, or in the sound of more windows, fails the file. Notices that an old xvid file prints on every frame are ignored. A file that failed an earlier version of the check is checked again on the next run.
+Damage in one or two of the 24 windows is only a warning, and the file still counts as healthy: a single bad audio frame is a dropout too short to hear, and a few bad video packets are a brief smear. Damage in more windows fails the file, and so does damage in the last window, since that is how a truncated file looks. Notices that an old xvid file prints on every frame are ignored. A file that failed an earlier version of the check is checked again on the next run.
 
 ### How well it agrees with you
 

@@ -24,12 +24,13 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import logging
 import os
 import sqlite3
 
 import curation_settings
-from duplicates import keeper
+from duplicates import health, keeper
 from duplicates.sets import MOMENT_START_S
 
 from .plan import (
@@ -104,9 +105,10 @@ def _read_health(files: list[tuple[str, int]]) -> dict[tuple[str, int], str]:
         try:
             for oshash, size in files:
                 row = conn.execute(
-                    "SELECT h.status FROM content_files f JOIN file_health h ON h.file_id = f.id "
+                    "SELECT h.status, h.params FROM content_files f JOIN file_health h ON h.file_id = f.id "
                     "WHERE f.oshash = ? AND f.size_bytes = ?", (oshash, size)).fetchone()
-                if row:
+                # a result an older check would have failed counts as unknown until the job checks it again
+                if row and health.is_current({"status": row[0], "params": json.loads(row[1] or "{}")}):
                     out[(oshash, size)] = row[0]
         finally:
             conn.close()
