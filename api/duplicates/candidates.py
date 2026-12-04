@@ -63,7 +63,13 @@ async def _load_scenes(stash) -> list[dict]:
 
 
 def _swap(overlap):
-    return {**overlap, "cover_a": overlap["cover_b"], "cover_b": overlap["cover_a"]}
+    """The overlap seen from the other file: coverages and spans trade places, the offset changes sign."""
+    out = {**overlap, "cover_a": overlap["cover_b"], "cover_b": overlap["cover_a"]}
+    if overlap.get("offset_s") is not None:
+        out["offset_s"] = -overlap["offset_s"] or 0.0      # never -0.0
+    if "span_a" in overlap or "span_b" in overlap:
+        out["span_a"], out["span_b"] = overlap.get("span_b"), overlap.get("span_a")
+    return out
 
 
 class _Pairs:

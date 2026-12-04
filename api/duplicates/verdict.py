@@ -1,11 +1,13 @@
-"""Verdict and pair class from audio, sprite and keyframe evidence (#130).
+"""Verdict and pair class from audio, sprite, keyframe and frame evidence (#130).
 
 ``verdict`` is stash-curator's ``dupecheck.verdict`` (SAME / DIFFERENT / REVIEW), with the
-content index's keyframe match fraction counted as picture evidence next to the sprite
-score. ``pair_class`` adds what the verdict alone cannot say: a re-scored or dubbed copy,
-a scene inside a longer file, a pair whose metadata contradicts the files.
+content index's keyframe match fraction and a matching frame check counted as picture
+evidence next to the sprite score. ``pair_class`` adds what the verdict alone cannot say: a
+re-scored or dubbed copy, a scene inside a longer file, a pair whose metadata contradicts the
+files, different footage under one soundtrack.
 """
 from dataclasses import asdict, dataclass
+from statistics import median
 from urllib.parse import urlparse
 
 from duplicates.keeper import SPLIT_FIRST_RATIO
@@ -35,6 +37,14 @@ SAME_RUNTIME = 0.98          # with strong evidence, runtimes this close and ...
 SAME_RUNTIME_COVER = 0.25    # ... this much shared: the same file (a series' long intro shares ~15% at 0.94)
 CONTAINED_RATIO = 1 / SPLIT_FIRST_RATIO   # a longer file than this holds the scene: split first
 
+# Frame check (duplicates.frames): the median 8x8 dHash distance (of 64) between aligned frames of the two files.
+# Measured 2026-12-04: real copies 0-11, a 4:3 original vs its zoom-cropped upscale 16-21, different footage under
+# one shared soundtrack (Party Hardcore DJ music) 16-34 with medians 23-28.
+FRAME_SAME = 10          # at or below: the same picture, strong picture evidence
+FRAME_DIFF = 22          # at or above: different footage, whatever the audio says
+FRAME_MIN_POINTS = 3     # fewer compared points say nothing
+FRAME_CLASSES = frozenset({"duplicate", "contained", "mislabel", "language_variant"})   # classes the check can veto
+
 
 @dataclass
 class PairEvidence:
@@ -46,9 +56,17 @@ class PairEvidence:
     keyframe_matched: int | None = None          # keyframes behind the fraction
     keyframe_window: float | None = None         # share of the shorter file the offset lines up with the other
     overlap: dict | None = None                  # classify() output when the index has it
+    frame_dist: list[int] | None = None          # dHash distances at aligned points (duplicates.frames)
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def frame_median(ev: PairEvidence) -> float | None:
+    """The median frame distance over at least FRAME_MIN_POINTS points, else None."""
+    if not ev.frame_dist or len(ev.frame_dist) < FRAME_MIN_POINTS:
+        return None
+    return float(median(ev.frame_dist))
 
 
 def keyframe_window(dur_a: float | None, dur_b: float | None, offset_s: float) -> float | None:
@@ -71,11 +89,14 @@ def keyframes(ev: PairEvidence) -> float | None:
 
 
 def _picture(ev: PairEvidence) -> str:
-    """'strong', 'weak' or 'none' from the sprite score and the keyframe fraction."""
+    """'strong', 'weak' or 'none' from the sprite score, the keyframe fraction and the frame check."""
     kf = keyframes(ev)
     if ev.sprite and (ev.sprite[0] >= SPRITE_STRONG[0] or ev.sprite[1] >= SPRITE_STRONG[1]):
         return "strong"
     if kf is not None and kf >= KEYFRAME_STRONG:
+        return "strong"
+    fm = frame_median(ev)
+    if fm is not None and fm <= FRAME_SAME:
         return "strong"
     if ev.sprite and (ev.sprite[0] >= SPRITE_WEAK[0] or ev.sprite[1] >= SPRITE_WEAK[1]):
         return "weak"
@@ -85,8 +106,12 @@ def _picture(ev: PairEvidence) -> str:
 
 
 def _no_video_evidence(ev: PairEvidence) -> bool:
-    """No sprite tile matched at all and the keyframes show nothing (absent, unusable or below the weak tier)."""
+    """No sprite tile matched at all, the frames don't match and the keyframes show nothing (absent, unusable or
+    below the weak tier)."""
     if ev.sprite and (ev.sprite[0] > 0 or ev.sprite[1] > 0):
+        return False
+    fm = frame_median(ev)
+    if fm is not None and fm <= FRAME_SAME:
         return False
     kf = keyframes(ev)
     return kf is None or kf < KEYFRAME_WEAK
@@ -146,9 +171,23 @@ def pair_class(ev: PairEvidence, scene_a: dict, scene_b: dict) -> str:
 
     ``unverified``: no evidence of any kind (no audio, sprites, keyframes or index overlap), so
     there is nothing for a reviewer to judge and the pair makes no recommendation.
+
+    The frame check outranks the audio and the index: different footage (median >= FRAME_DIFF) under one shared
+    soundtrack is ``different``, and a grey median turns a class that would merge or relabel into ``review``.
     """
     if ev.ber is None and ev.sprite is None and ev.keyframe_fraction is None and not ev.overlap:
         return "unverified"
+    fm = frame_median(ev)
+    if fm is not None and fm >= FRAME_DIFF:
+        return "different"
+    cls = _class(ev, scene_a, scene_b)
+    if fm is not None and fm > FRAME_SAME and cls in FRAME_CLASSES:
+        return "review"
+    return cls
+
+
+def _class(ev: PairEvidence, scene_a: dict, scene_b: dict) -> str:
+    """pair_class without the frame check's veto."""
     kind = (ev.overlap or {}).get("kind")
     if kind == "incidental" and _no_video_evidence(ev):
         return "different"

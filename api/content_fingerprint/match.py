@@ -104,7 +104,9 @@ def _union(spans):
 
 def classify(rows, dur_a, dur_b, min_shared_s=60.0):
     """What one pair's overlaps mean. ``rows`` are this pair's (a_start, a_end, b_start, b_end, ber), a and b as
-    stored; durations in seconds. Returns {kind, shared_s, cover_a, cover_b}, kind one of:
+    stored; durations in seconds. Returns {kind, shared_s, cover_a, cover_b, offset_s, span_a, span_b}, the last
+    three from the longest piece (b time = a time + offset_s; span_a and span_b are its [start, end] in each file),
+    kind one of:
 
       duplicate   most of both files is the same audio (a re-encode, a re-release, an upscale)
       contained   most of the shorter file is inside the longer one (a scene in a DVD, a part in a full movie)
@@ -128,7 +130,9 @@ def classify(rows, dur_a, dur_b, min_shared_s=60.0):
         kind = "partial"
     else:
         kind = "incidental"
-    return {"kind": kind, "shared_s": round(shared, 1), "cover_a": round(cover_a, 3), "cover_b": round(cover_b, 3)}
+    a0, a1, b0, b1 = max(rows, key=lambda r: r[1] - r[0])[:4]
+    return {"kind": kind, "shared_s": round(shared, 1), "cover_a": round(cover_a, 3), "cover_b": round(cover_b, 3),
+            "offset_s": round(b0 - a0, 1), "span_a": [a0, a1], "span_b": [b0, b1]}
 
 
 def main(argv=None):

@@ -11,7 +11,9 @@ Per candidate pair the evidence is, in the order it is gathered: the audio bit e
 print when it has the file, else a 5 minute ffmpeg run on the local file), the keyframe match of the index's stored
 signatures, and only when those cannot settle the pair, the sprite sheet score. Sprite sheets are fetched lazily and
 cached per scene; tiles that recur across scenes of one studio (logos, intro cards) are ignored, judged against at most
-STOP_SCENES other candidate scenes of that studio.
+STOP_SCENES other candidate scenes of that studio. Last, a pair that would merge or relabel without the keyframes or
+sprites confirming it gets the frame check (``duplicates.frames``): aligned frames of the two files compared directly,
+which catches one soundtrack under different footage.
 The keeper of each set that deletes anything is health checked once (the result is cached in the content store).
 """
 
@@ -30,10 +32,12 @@ import media_library
 from analyzers.base import AnalysisResult, BaseAnalyzer
 from content_fingerprint import VIDEO_ALGO, VIDEO_ALGO_VERSION, video
 from content_fingerprint.store import ContentFpStore
-from duplicates import audio, health, keeper, sprites
+from duplicates import audio, frames, health, keeper, sprites
 from duplicates.candidates import Candidate, generate
 from duplicates.sets import Item, build_items
-from duplicates.verdict import AUDIO_STRONG, KEYFRAME_STRONG, PairEvidence, keyframe_window, keyframes, pair_class
+from duplicates.sprites import SPRITE_STRONG
+from duplicates.verdict import (AUDIO_SAME, AUDIO_STRONG, FRAME_CLASSES, KEYFRAME_STRONG, PairEvidence,
+                                keyframe_window, keyframes, pair_class)
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +240,48 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         keyframes_settle = kf_fraction is not None and kf_fraction >= KEYFRAME_STRONG
         if cand.scene_a != cand.scene_b and not audio_settles and not keyframes_settle:
             ev.sprite = await self._sprite(cand, sa, sb)
-        return ev, pair_class(ev, sa, sb)
+        cls = pair_class(ev, sa, sb)
+        # one soundtrack can run under different footage, so a class that would merge or relabel is checked on the
+        # picture itself unless the keyframes or sprites already show it is the same
+        sprite_settles = bool(ev.sprite) and (ev.sprite[0] >= SPRITE_STRONG[0] or ev.sprite[1] >= SPRITE_STRONG[1])
+        if fa and fb and cls in FRAME_CLASSES and not keyframes_settle and not sprite_settles:
+            align = self._alignment(cand, ev, fa, fb)
+            dist = await self._frames(fa, fb, *align) if align else None
+            if dist is not None:
+                ev.frame_dist = dist
+                self.stats["frame_checks"] += 1
+                checked = pair_class(ev, sa, sb)
+                if checked != cls:
+                    self.stats["frame_vetoes" if checked == "different" else "frame_reviews"] += 1
+                cls = checked
+        return ev, cls
+
+    @staticmethod
+    def _alignment(cand: Candidate, ev: PairEvidence, fa: _File, fb: _File) -> Optional[tuple[list, float]]:
+        """(span of file a [start, end], offset_s with b time = a time + offset_s) to compare frames over, or None
+        without a reliable alignment: the index overlap's longest piece, else the head audio when it matches."""
+        o = ev.overlap or {}
+        if (o.get("offset_s") is not None and o.get("span_a")
+                and (fa.oshash, fb.oshash) == (cand.file_a, cand.file_b)):
+            return list(o["span_a"]), float(o["offset_s"])
+        if ev.ber is not None and ev.ber < AUDIO_SAME and ev.ber_offset_s is not None:
+            offset = 0.0 - ev.ber_offset_s     # the audio's offset is how far into a file b starts
+            dur_a, dur_b = fa.stash.get("duration"), fb.stash.get("duration")
+            if not dur_a or not dur_b:
+                return None
+            lo, hi = max(0.0, -offset), min(float(dur_a), float(dur_b) - offset)
+            return ([lo, hi], offset) if hi > lo else None
+        return None
+
+    async def _frames(self, fa: _File, fb: _File, span_a: list, offset_s: float) -> Optional[list[int]]:
+        """The frame check's distances, or None when either file has no local path or is not on disk."""
+        la = self._local(fa.path) if fa.path else None
+        lb = self._local(fb.path) if fb.path else None
+        if not la or not lb:
+            return None
+        if not (await asyncio.to_thread(os.path.exists, la) and await asyncio.to_thread(os.path.exists, lb)):
+            return None
+        return await frames.frame_distances(la, lb, span_a, offset_s)
 
     # ---------------- keeper ----------------
 
@@ -405,9 +450,10 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
 
         classes = {k[4:]: v for k, v in sorted(stats.items()) if k.startswith("cls_")}
         logger.warning(
-            "scene_duplicates: %d candidates, %d verified, %d unverified, items %s; created %d, updated %d, unchanged %d, skipped %d, "
-            "nothing to change %d, superseded %d, stale %d%s",
-            len(candidates), len(verified), stats["unverified"], classes or "none", stats["created"], stats["updated"],
+            "scene_duplicates: %d candidates, %d verified, %d unverified, frame checks %d (%d different, %d to review), "
+            "items %s; created %d, updated %d, unchanged %d, skipped %d, nothing to change %d, superseded %d, stale %d%s",
+            len(candidates), len(verified), stats["unverified"], stats["frame_checks"], stats["frame_vetoes"],
+            stats["frame_reviews"], classes or "none", stats["created"], stats["updated"],
             stats["unchanged"], stats["skipped"], stats["nothing_to_change"], stats["superseded"], stats["stale"],
             " (stopped)" if self.is_stop_requested() else "")
         return AnalysisResult(items_processed=len(candidates), recommendations_created=stats["created"])
