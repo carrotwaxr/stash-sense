@@ -357,6 +357,7 @@ async def list_recommendations(
         offset=offset,
         exclude_types=hidden,
         exclude_scene_ids=excluded,
+        order="confidence",
     )
     return RecommendationListResponse(
         recommendations=[
