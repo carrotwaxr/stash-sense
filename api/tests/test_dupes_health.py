@@ -54,7 +54,7 @@ def test_ok(tmp_path):
     assert sum(c[0] == "ffmpeg" for c in run.calls) == 24
 
 
-def test_failed_window_confirmed_is_suspect(tmp_path):
+def test_failed_window_confirmed_once_warns(tmp_path):
     first = {"n": 0}
 
     def window(args):
@@ -62,8 +62,8 @@ def test_failed_window_confirmed_is_suspect(tmp_path):
         return (1, "decode error: corrupt") if first["n"] == 3 else (0, "")
 
     r = check(tmp_path, make_run(window=window, confirm=(1, "still broken")))
-    assert r["status"] == "suspect"
-    assert "1/24 sample windows fail" in r["reasons"][0]
+    assert r["status"] == "warn"
+    assert "brief picture damage in 1/24" in r["reasons"][0]
 
 
 def test_failed_window_not_confirmed_is_ok(tmp_path):
@@ -167,8 +167,22 @@ def test_audio_damage_in_many_windows_is_suspect(tmp_path):
     assert "3/24 sample windows fail" in r["reasons"][0]
 
 
-def test_picture_damage_stays_suspect(tmp_path):
-    run = make_run(window=_fail_at(5), confirm=(1, "[h264] corrupt"), video=(1, "[h264] corrupt"))
+def test_brief_picture_damage_warns(tmp_path):
+    # a few bad wmv3 packets at 1205 s of a 1752 s file, played fine (scene 20602, 2026-12-04)
+    run = make_run(window=_fail_at(5), confirm=(1, "[wmv3] corrupt"), video=(1, "[wmv3] corrupt"))
+    r = check(tmp_path, run)
+    assert r["status"] == "warn"
+    assert "brief picture damage in 1/24" in r["reasons"][0]
+
+
+def test_picture_damage_in_many_windows_is_suspect(tmp_path):
+    run = make_run(window=_fail_at(2, 9, 17), confirm=(1, "[h264] corrupt"), video=(1, "[h264] corrupt"))
+    assert check(tmp_path, run)["status"] == "suspect"
+
+
+def test_damage_in_the_last_window_is_suspect(tmp_path):
+    # a truncated file fails at the end
+    run = make_run(window=_fail_at(24), confirm=(1, "[h264] corrupt"), video=(1, "[h264] corrupt"))
     assert check(tmp_path, run)["status"] == "suspect"
 
 

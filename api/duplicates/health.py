@@ -30,12 +30,14 @@ PROBE_TIMEOUT = 120
 WINDOW_TIMEOUT = 180       # a 1 s window, or its 21 s confirm decode
 SEQUENTIAL_TIMEOUT = 600   # the 120 s sequential decode
 
-# Up to this many windows whose damage is in the audio alone (the picture decodes clean) is a warning: one bad ac3 or
-# mp3 frame is a 30 ms dropout nobody hears. More is a broken soundtrack.
-AUDIO_GLITCH_WINDOWS = 2
+# Damage in up to this many windows is a warning when the last window decodes: one bad ac3 frame is a 30 ms dropout,
+# a few bad wmv3 packets a smear until the next keyframe (both played fine for the owner, 2026-12-04). A truncated
+# file fails at the end, and real damage reaches more windows.
+GLITCH_WINDOWS = 2
 # Bump when a change could turn a cached non-ok result into another status; cached results from an older version are
-# checked again (``is_current``). Version 2 (2026-12-04) ignores the low_delay notice and lets audio glitches warn.
-HEALTH_VERSION = 2
+# checked again (``is_current``). Version 2 ignores the low_delay notice and lets audio glitches warn; version 3 lets
+# brief picture damage warn too (both 2026-12-04).
+HEALTH_VERSION = 3
 
 # (exit code, stderr + stdout)
 Run = Callable[[list], Awaitable[tuple]]
@@ -86,8 +88,8 @@ async def check_health(local_path: str, points: int = 24, run: Run | None = None
     """{'status': ok|warn|suspect|missing, 'reasons': [...], 'params': {'points': points, 'version': HEALTH_VERSION}}.
 
     Stream sanity, then ``points`` 1 s decode windows across the file. A failing window is re-decoded entering 20 s
-    earlier: a seek artifact vanishes, damage repeats. Repeated damage is decoded once more without the audio: when
-    the picture is clean, the window is an audio glitch, and up to ``AUDIO_GLITCH_WINDOWS`` of those only warn. Every
+    earlier: a seek artifact vanishes, damage repeats. Damage in up to ``GLITCH_WINDOWS`` windows only warns unless the
+    last window is one of them (truncation); it is decoded once more without the audio to say which stream. Every
     window failing is a container that can't be entered mid-stream (MPEG-PS mp2): a clean sequential decode of the
     first 120 s clears it.
 
@@ -150,8 +152,10 @@ async def check_health(local_path: str, points: int = 24, run: Run | None = None
         if code == 0 and not real_errors(err):
             notes.append("seek artifacts only (every window fails after a seek; sequential 0-120 s is clean)")
             bad = []
-    if bad and all(a for _, _, a in bad) and len(bad) <= AUDIO_GLITCH_WINDOWS:
-        warns.insert(0, f"audio glitch in {len(bad)}/{points} sample windows, the picture decodes clean: "
+    last = dur * (points - 0.5) / points
+    if bad and len(bad) <= GLITCH_WINDOWS and all(t < last - 0.5 for t, _, _ in bad):
+        what = "audio glitch" if all(a for _, _, a in bad) else "brief picture damage"
+        warns.insert(0, f"{what} in {len(bad)}/{points} sample windows: "
                         + " | ".join(f"t={t:.0f}s {m}" for t, m, _ in bad))
     elif bad:
         reasons.append(f"{len(bad)}/{points} sample windows fail to decode: "
