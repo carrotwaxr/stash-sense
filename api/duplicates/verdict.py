@@ -8,6 +8,7 @@ a scene inside a longer file, a pair whose metadata contradicts the files.
 from dataclasses import asdict, dataclass
 from urllib.parse import urlparse
 
+from duplicates.keeper import SPLIT_FIRST_RATIO
 from duplicates.sprites import SPRITE_STRONG, SPRITE_WEAK
 
 # Audio bit-error rate over the best offset (measured on the owner's library, 2026-10):
@@ -21,6 +22,18 @@ AUDIO_DIFF = 0.40        # above this the audio is foreign
 # from the same studio <= 0.03. Set between those, at the same tiers as the sprite score.
 KEYFRAME_STRONG = 0.15   # counts like strong sprites
 KEYFRAME_WEAK = 0.05     # counts like weak sprites
+# The fraction is matched / comparable keyframes, so on sparse-keyframe rips one shared frame scores 1.0. Consecutive
+# cuts of one DVD share a few frames at the seam, at an offset of about one file's length (2026-11-20 run: 195 of
+# 218 metadata-sourced language_variant cards). Keyframes count only over a real overlap.
+KEYFRAME_MIN_WINDOW = 0.5    # the offset must line up at least this much of the shorter file
+KEYFRAME_MIN_MATCHED = 3
+
+# A partial index overlap (see _partial_class); vetted against the 180 partial pairs of 2026-11-20.
+RECUT_COVER = 0.6            # both files at least this much shared: one scene
+PARTIAL_SHORT_COVER = 0.5    # with strong evidence, this much of the shorter file shared: one scene
+SAME_RUNTIME = 0.98          # with strong evidence, runtimes this close and ...
+SAME_RUNTIME_COVER = 0.25    # ... this much shared: the same file (a series' long intro shares ~15% at 0.94)
+CONTAINED_RATIO = 1 / SPLIT_FIRST_RATIO   # a longer file than this holds the scene: split first
 
 
 @dataclass
@@ -30,30 +43,53 @@ class PairEvidence:
     sprite: tuple[int, int] | None = None        # (d85, d80)
     keyframe_fraction: float | None = None       # content index video match
     keyframe_offset_s: float | None = None
+    keyframe_matched: int | None = None          # keyframes behind the fraction
+    keyframe_window: float | None = None         # share of the shorter file the offset lines up with the other
     overlap: dict | None = None                  # classify() output when the index has it
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
+def keyframe_window(dur_a: float | None, dur_b: float | None, offset_s: float) -> float | None:
+    """Share of the shorter file that overlaps the other when b time = a time + offset_s; None without durations."""
+    if not dur_a or not dur_b:
+        return None
+    overlap = min(dur_a + offset_s, dur_b) - max(offset_s, 0.0)
+    return round(max(0.0, overlap) / min(dur_a, dur_b), 3)
+
+
+def keyframes(ev: PairEvidence) -> float | None:
+    """The keyframe fraction when it measures a real overlap, else None (evidence without a window keeps it)."""
+    if ev.keyframe_fraction is None:
+        return None
+    if ev.keyframe_window is not None and ev.keyframe_window < KEYFRAME_MIN_WINDOW:
+        return None
+    if ev.keyframe_matched is not None and ev.keyframe_matched < KEYFRAME_MIN_MATCHED:
+        return None
+    return ev.keyframe_fraction
+
+
 def _picture(ev: PairEvidence) -> str:
     """'strong', 'weak' or 'none' from the sprite score and the keyframe fraction."""
+    kf = keyframes(ev)
     if ev.sprite and (ev.sprite[0] >= SPRITE_STRONG[0] or ev.sprite[1] >= SPRITE_STRONG[1]):
         return "strong"
-    if ev.keyframe_fraction is not None and ev.keyframe_fraction >= KEYFRAME_STRONG:
+    if kf is not None and kf >= KEYFRAME_STRONG:
         return "strong"
     if ev.sprite and (ev.sprite[0] >= SPRITE_WEAK[0] or ev.sprite[1] >= SPRITE_WEAK[1]):
         return "weak"
-    if ev.keyframe_fraction is not None and ev.keyframe_fraction >= KEYFRAME_WEAK:
+    if kf is not None and kf >= KEYFRAME_WEAK:
         return "weak"
     return "none"
 
 
 def _no_video_evidence(ev: PairEvidence) -> bool:
-    """No sprite tile matched at all and the keyframes show nothing (absent or below the weak tier)."""
+    """No sprite tile matched at all and the keyframes show nothing (absent, unusable or below the weak tier)."""
     if ev.sprite and (ev.sprite[0] > 0 or ev.sprite[1] > 0):
         return False
-    return ev.keyframe_fraction is None or ev.keyframe_fraction < KEYFRAME_WEAK
+    kf = keyframes(ev)
+    return kf is None or kf < KEYFRAME_WEAK
 
 
 def verdict(ev: PairEvidence) -> str:
@@ -103,7 +139,10 @@ def metadata_conflict(scene_a: dict, scene_b: dict) -> str | None:
 
 
 def pair_class(ev: PairEvidence, scene_a: dict, scene_b: dict) -> str:
-    """duplicate | contained | partial | language_variant | mislabel | review | different | unverified.
+    """duplicate | contained | language_variant | mislabel | review | different | unverified.
+
+    A partial index overlap resolves to duplicate, contained or different (``_partial_class``); older cards
+    may still hold the ``partial`` class until the job runs again.
 
     ``unverified``: no evidence of any kind (no audio, sprites, keyframes or index overlap), so
     there is nothing for a reviewer to judge and the pair makes no recommendation.
@@ -113,6 +152,16 @@ def pair_class(ev: PairEvidence, scene_a: dict, scene_b: dict) -> str:
     kind = (ev.overlap or {}).get("kind")
     if kind == "incidental" and _no_video_evidence(ev):
         return "different"
+    # The index matched long stretches of shared audio; the 5-minute head check cannot overrule that, since a
+    # full movie's head is another scene.
+    # A contained scene keeps its own metadata whatever the long file says (a compilation, another studio's
+    # re-release), and the split runs first anyway.
+    if kind == "partial":
+        kind = _partial_class(ev)
+    if kind == "duplicate":
+        return "mislabel" if metadata_conflict(scene_a, scene_b) else kind
+    if kind in ("contained", "different"):
+        return kind
     v = verdict(ev)
     if v == "DIFFERENT":
         return "different"
@@ -122,6 +171,30 @@ def pair_class(ev: PairEvidence, scene_a: dict, scene_b: dict) -> str:
         return "different"          # a shared music bed, not a copy
     if v == "SAME" and metadata_conflict(scene_a, scene_b):
         return "mislabel"
-    if kind in ("duplicate", "contained", "partial"):
-        return kind
     return "duplicate" if v == "SAME" else "review"
+
+
+def _partial_class(ev: PairEvidence) -> str:
+    """duplicate, contained or different for a pair the index found only partly shared.
+
+    A partial card changed nothing, and most of the 180 in the first production run (2026-11-20) were either
+    one scene the index matched only in part, or a series' shared music. Both coverages measure the same
+    shared span, so their ratio is the runtime ratio (the longer file has the lower coverage).
+    """
+    o = ev.overlap or {}
+    short_cover = max(o.get("cover_a") or 0.0, o.get("cover_b") or 0.0)
+    long_cover = min(o.get("cover_a") or 0.0, o.get("cover_b") or 0.0)
+    if short_cover <= 0:
+        return "different"
+    ratio = long_cover / short_cover
+    strong = (ev.ber is not None and ev.ber < AUDIO_STRONG) or _picture(ev) == "strong"
+    if ratio >= CONTAINED_RATIO:
+        if long_cover >= RECUT_COVER:
+            return "duplicate"       # most of both files: one scene with another intro or outro
+        if strong and (short_cover >= PARTIAL_SHORT_COVER
+                       or (ratio >= SAME_RUNTIME and short_cover >= SAME_RUNTIME_COVER)):
+            return "duplicate"       # the same file or a re-cut that the index matched only in part
+        return "different"
+    if strong and short_cover >= PARTIAL_SHORT_COVER:
+        return "contained"           # a long file holds it: the split runs first, the long file is never deleted
+    return "different"               # a compilation reusing part of a scene

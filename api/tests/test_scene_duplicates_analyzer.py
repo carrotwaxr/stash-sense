@@ -9,7 +9,7 @@ import pytest
 import curation_settings
 import media_library
 from analyzers.scene_duplicates import SceneDuplicatesAnalyzer
-from content_fingerprint import AUDIO_ALGO, AUDIO_ALGO_VERSION
+from content_fingerprint import AUDIO_ALGO, AUDIO_ALGO_VERSION, VIDEO_ALGO, VIDEO_ALGO_VERSION
 from content_fingerprint.store import ContentFpStore
 from curation_settings import CurationSettings, Exclusion, ExclusionUnavailable
 from duplicates import audio, health, sprites
@@ -419,3 +419,43 @@ async def test_pair_in_different_studios_gets_no_stop_tiles(stash, db, world, he
     monkeypatch.setattr(sprites, "stop_tiles_for", lambda *a, **k: calls.append(a) or set())
     await run(stash, db)
     assert calls == []
+
+
+def _keyframes(world, name, times_s, hashes):
+    store = ContentFpStore(world.path)
+    try:
+        cid = store.upsert_file(f"h-{name}", 1000 + len(name))
+        store.put_video(cid, VIDEO_ALGO, VIDEO_ALGO_VERSION, {}, "ok",
+                        np.asarray([int(t * 1000) for t in times_s], dtype=np.uint32),
+                        np.asarray(hashes, dtype=np.uint64))
+    finally:
+        store.close()
+
+
+async def test_keyframes_shared_only_at_a_seam_are_not_a_language_variant(stash, db, world, health_calls):
+    """Consecutive cuts of one DVD (foreign audio to each other) share the frames at the seam: no card."""
+    rng = np.random.default_rng(5)
+    times = list(range(0, 600, 2))
+    ha, hb = rng.integers(0, 2 ** 63, len(times)), rng.integers(0, 2 ** 63, len(times))
+    hb[-5:] = ha[:5]                       # b's last 10 s are a's first 10 s
+    world.scene("a", 1)
+    world.scene("b", 2)
+    _keyframes(world, "a", times, ha)
+    _keyframes(world, "b", times, hb)
+    await run(stash, db)
+    assert recs(db) == []
+
+
+async def test_keyframes_over_the_whole_file_with_foreign_audio_are_a_language_variant(stash, db, world, health_calls):
+    rng = np.random.default_rng(6)
+    times = list(range(0, 600, 2))
+    h = rng.integers(0, 2 ** 63, len(times))
+    world.scene("a", 1)
+    world.scene("b", 2)
+    _keyframes(world, "a", times, h)
+    _keyframes(world, "b", times, h)
+    await run(stash, db)
+    [rec] = recs(db)
+    assert rec.details["cls"] == "language_variant"
+    ev = rec.details["pairs"][0]["evidence"]
+    assert ev["keyframe_window"] == 1.0 and ev["keyframe_matched"] == len(times)

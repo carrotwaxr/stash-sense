@@ -33,7 +33,7 @@ from content_fingerprint.store import ContentFpStore
 from duplicates import audio, health, keeper, sprites
 from duplicates.candidates import Candidate, generate
 from duplicates.sets import Item, build_items
-from duplicates.verdict import AUDIO_STRONG, KEYFRAME_STRONG, PairEvidence, pair_class
+from duplicates.verdict import AUDIO_STRONG, KEYFRAME_STRONG, PairEvidence, keyframe_window, keyframes, pair_class
 
 logger = logging.getLogger(__name__)
 
@@ -214,9 +214,13 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
             kf = await self._keyframes(fa, fb)
             if kf:
                 ev.keyframe_fraction, ev.keyframe_offset_s = kf["fraction"], kf["offset_s"]
+                ev.keyframe_matched = kf["matched"]
+                ev.keyframe_window = keyframe_window(fa.stash.get("duration"), fb.stash.get("duration"),
+                                                     kf["offset_s"])
         # the picture can only change the class when the audio is missing or not strong, and the keyframes aren't
         audio_settles = ev.ber is not None and ev.ber < AUDIO_STRONG
-        keyframes_settle = ev.keyframe_fraction is not None and ev.keyframe_fraction >= KEYFRAME_STRONG
+        kf_fraction = keyframes(ev)
+        keyframes_settle = kf_fraction is not None and kf_fraction >= KEYFRAME_STRONG
         if cand.scene_a != cand.scene_b and not audio_settles and not keyframes_settle:
             ev.sprite = await self._sprite(cand, sa, sb)
         return ev, pair_class(ev, sa, sb)
