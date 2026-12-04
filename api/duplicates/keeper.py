@@ -285,7 +285,7 @@ SUPERCUT_FRACTION = 0.05
 #   keep_longer  keep the longest alone unless the best file has LONGER_DETAIL_RATIO times its detail
 LONGER_COPY_POLICIES = ("keep_both", "keep_longer")
 DEFAULT_LONGER_COPY = "keep_both"
-LONGER_DETAIL_RATIO = 1.5
+LONGER_DETAIL_RATIO = 2.0   # 124846: 432p wmv2 vs 352p h264 is 1.51x, and the owner keeps the longer
 
 
 def _sentence(why: str) -> str:

@@ -69,7 +69,7 @@ A Topaz encoder tag in the file always marks an upscale, whatever the patterns s
 **Longer copies** decides what [duplicate detection](duplicate-detection.md#a-longer-copy) keeps when the best file is clearly shorter than another copy of the same scene. It is one of:
 
 - **Keep both** (`keep_both`, the default). The best file and the longest file are both kept, because the longer one may hold extra content.
-- **Keep the longer file** (`keep_longer`). The longest file is kept alone and the shorter copy is deleted. When the best file has at least 1.5 times the real detail of the longest, both are kept as in the default.
+- **Keep the longer file** (`keep_longer`). The longest file is kept alone and the shorter copy is deleted. When the best file has at least twice the real detail of the longest, both are kept as in the default.
 
 Choose the second if you would rather keep the fuller cut unless the shorter file is much sharper. A longest file that failed its health check is never kept this way.
 

@@ -130,7 +130,7 @@ A copy is much longer when it is more than a minute longer than the best file, a
 | Keep both (default) | The best file and the longest file are both kept, because the longer one may hold extra content. |
 | Keep the longer file | The longest file is kept alone, unless the best file is clearly better. The shorter copy is deleted. |
 
-With **Keep the longer file**, the best file counts as clearly better when it has at least 1.5 times the real detail of the longest file. Then both are kept, as in the default.
+With **Keep the longer file**, the best file counts as clearly better when it has at least twice the real detail of the longest file. Then both are kept, as in the default.
 
 The card says "Keeps the longer file alone" and carries the flag `longer_kept` when it keeps only the longer file. A longest file that failed its health check is never kept this way. A card that keeps a file of a different length than the one it deletes is never batch accepted, so you always review it.
 

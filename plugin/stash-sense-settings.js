@@ -230,7 +230,7 @@
   // Keep in step with api/duplicates/keeper.py.
   const LONGER_COPY_POLICIES = [
     { value: 'keep_both', label: 'Keep both (the best file and the longer one, which may hold extra content)' },
-    { value: 'keep_longer', label: 'Keep the longer file alone, unless the best file is clearly better (1.5x the detail)' },
+    { value: 'keep_longer', label: 'Keep the longer file alone, unless the best file is clearly better (twice the detail)' },
   ];
   const DEFAULT_LONGER_COPY = 'keep_both';
 

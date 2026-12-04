@@ -207,16 +207,15 @@ def test_longer_but_worse_keeps_both():
 
 
 def _card_124846():
-    """Like the owner's card: the shorter file is better by about 1.26x effective detail and inside the longer.
-    The frame rate of the shorter file is set so the bit rate, not the pixels, caps its detail."""
-    short = mk("short", codec="wmv2", width=768, height=432, bit_rate=2_400_000, fps=60.0, duration=1957.0, ext="wmv")
-    long_ = mk("long", codec="h264", width=624, height=352, bit_rate=1_000_000, fps=25.0, duration=2244.0)
+    """The owner's card 124846: the shorter file has about 1.51x the effective detail and sits inside the longer."""
+    short = mk("short", codec="wmv2", width=768, height=432, bit_rate=2_393_885, fps=29.97, duration=1957.19, ext="wmv")
+    long_ = mk("long", codec="h264", width=624, height=352, bit_rate=1_044_563, fps=29.97, duration=2244.14)
     return short, long_
 
 
 def test_longer_copy_keep_both_is_the_default():
     short, long_ = _card_124846()
-    assert 1.2 < effective_detail(short)[0] / effective_detail(long_)[0] < 1.5
+    assert 1.5 < effective_detail(short)[0] / effective_detail(long_)[0] < LONGER_DETAIL_RATIO
     for kw in ({}, {"longer_copy": "keep_both"}):
         s = suggest([short, long_], **kw)
         assert set(s.keep) == {"short", "long"} and s.keep[0] == "short" and s.delete == []
