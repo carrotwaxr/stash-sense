@@ -1,6 +1,7 @@
 """scene_duplicates review type (#130) end to end against FakeStash."""
 
 import os
+from duplicates import health
 
 import pytest
 
@@ -286,8 +287,14 @@ async def test_batch_eligible_only_identical_or_same_encode(stash, db, data_dir)
     # held: every file failed its health check
     fs = ContentFpStore(os.path.join(data_dir, "content_fp.db"))
     for h in ("h1", "h2"):
-        fs.put_health(fs.upsert_file(h, 3 * GB), "suspect", ["frozen"], {})
+        fs.put_health(fs.upsert_file(h, 3 * GB), "suspect", ["frozen"], {"points": 24, "version": health.HEALTH_VERSION})
+    for h in ("o1", "o2"):    # failed an older version of the check: unknown until the job checks it again
+        fs.put_health(fs.upsert_file(h, 3 * GB), "suspect", ["frozen"], {"points": 24})
     fs.close()
+    s11, s12, *_ = pair(stash, a={"oshash": "o1", "md5": "x", "size": 3 * GB},
+                        b={"oshash": "o2", "md5": "x", "size": 3 * GB})
+    p = await RT.preview(rec_for(db, "duplicate", [s11, s12]), None, stash)
+    assert "held_unhealthy" not in p.evidence["flags"] and len(p.plan.delete_files) == 1
     s9, s10, *_ = pair(stash, a={"oshash": "h1", "md5": "x", "size": 3 * GB},
                        b={"oshash": "h2", "md5": "x", "size": 3 * GB})
     p = await RT.preview(rec_for(db, "duplicate", [s9, s10]), None, stash)
