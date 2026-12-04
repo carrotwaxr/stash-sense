@@ -38,10 +38,11 @@ SAME_RUNTIME_COVER = 0.25    # ... this much shared: the same file (a series' lo
 CONTAINED_RATIO = 1 / SPLIT_FIRST_RATIO   # a longer file than this holds the scene: split first
 
 # Frame check (duplicates.frames): the median 8x8 dHash distance (of 64) between aligned frames of the two files.
-# Measured 2026-12-04: real copies 0-11, a 4:3 original vs its zoom-cropped upscale 16-21, different footage under
-# one shared soundtrack (Party Hardcore DJ music) 16-34 with medians 23-28.
+# Measured 2026-12-04: real copies 0-11, a 4:3 original vs its zoom-cropped upscale 16-22 (median 21 on the index
+# alignment), different footage under one shared soundtrack (Party Hardcore DJ music, Czech Bitch) medians 22-34.
+# The veto sits at 24 so a cropped copy goes to review, never away.
 FRAME_SAME = 10          # at or below: the same picture, strong picture evidence
-FRAME_DIFF = 22          # at or above: different footage, whatever the audio says
+FRAME_DIFF = 24          # at or above: different footage, whatever the audio says
 FRAME_MIN_POINTS = 3     # fewer compared points say nothing
 FRAME_CLASSES = frozenset({"duplicate", "contained", "mislabel", "language_variant"})   # classes the check can veto
 

@@ -321,14 +321,20 @@ def suggest(
         return KeeperSuggestion([f.key for f in fs], [], "No file passed its health check, so nothing is deleted.",
                                 ["held_unhealthy"], held=True)
 
-    # contained: the long file holds extra content and is never deleted
-    if kind == "contained" and len(fs) == 2:
-        short, long_ = sorted(fs, key=lambda f: (f.duration, f.key))
+    # contained: the long file holds extra content and is never deleted. Any number of files: the short scene may
+    # hold an original and its upscale (card 124557, 2026-12-04, fell through to the duplicate rules and offered to
+    # delete both files of a split scene in favour of the full movie).
+    if kind == "contained" and len(fs) >= 2:
+        by_length = sorted(fs, key=lambda f: (f.duration, f.key))
+        long_, short = by_length[-1], by_length[-2]
         if failed(long_):
-            return result([short, long_], "The longer file failed its health check, so both files are kept.", [])
+            return result(fs, "The longer file failed its health check, so every file is kept.", [])
         if long_.duration >= SPLIT_FIRST_RATIO * short.duration:
-            return result([short, long_], "Split the longer file first: it probably holds several scenes. "
-                                          "Both files are kept until then.", ["split_first"])
+            return result(fs, "Split the longer file first: it probably holds several scenes. "
+                              "Every file is kept until then.", ["split_first"])
+        if len(fs) > 2:
+            return result(fs, "A re-cut with several shorter copies: nothing is deleted, pick the files to keep.",
+                          [])
         if failed(short):
             return result([long_], "Its content is inside the longer file, and the shorter file failed its health "
                                    "check.", [])
