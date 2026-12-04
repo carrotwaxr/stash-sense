@@ -351,7 +351,8 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         attempted: set[str] = set()
         while True:
             sug = keeper.suggest([feat for _, feat in files], kind=kind, health=status,
-                                 disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale)
+                                 disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale,
+                                 longer_copy=excl.settings.longer_copy_policy)
             todo = [(f, feat) for f, feat in files
                     if feat.key in sug.keep and feat.key not in status and feat.key not in attempted]
             if not todo or self.is_stop_requested():

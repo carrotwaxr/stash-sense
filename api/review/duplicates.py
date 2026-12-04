@@ -235,7 +235,8 @@ class SceneDuplicatesReviewType(ReviewType):
         # 3. the suggestion
         kind = "contained" if cls == "contained" else "duplicate"
         sug = keeper.suggest([f.feat for f in files], kind=kind, health=health,
-                             disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale)
+                             disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale,
+                             longer_copy=settings.longer_copy_policy)
         keep_all = cls in KEEP_ALL or sug.held
         long_file = max(files, key=lambda f: (f.feat.duration, f.key)) if cls == "contained" else None
 

@@ -100,7 +100,7 @@ If nothing separates the files, the card says they are practically equal and kee
 A few cases keep two files:
 
 - **An upscale pair.** Only when **Upscale handling** is set to keep both. If a set holds both an original and an upscale, Stash Sense keeps the best of each and deletes the other copies. A single scene holding just an original and its upscale gets no card, since there is nothing to change.
-- **A longer file that is worse.** If the best file is much shorter than another copy, the longest file is kept too, because it may hold extra content, such as a supercut. You decide.
+- **A longer file that is worse.** If the best file is much shorter than another copy, the longest file is kept too, because it may hold extra content, such as a supercut. You decide. See [A longer copy](#a-longer-copy) to keep the longer file alone instead.
 - **A contained scene that is better.** If the short file is strictly better quality than the longer cut that holds it, both stay. See [Contained cards](#contained-cards).
 
 The disfavored codecs and containers come from the format settings in [Curation Settings](curation-settings.md). They only break near ties. They never override a clear difference in quality.
@@ -120,6 +120,19 @@ An AI upscale is found by:
 - the **upscale name patterns**, matched against the file name or the folder;
 - an encoder tag from Topaz Video AI, always on;
 - with **Guess upscales from codec and size** turned on, an av1 file with at least 1.2 times the pixels of every non-av1 copy, or larger than every other copy. hevc and vp9 files are never flagged this way, since real HD releases use them. This is off by default.
+
+### A longer copy
+
+A copy is much longer when it is more than a minute longer than the best file, and more than 5% longer. What happens then is your choice, under **Longer copies** in [Curation Settings](curation-settings.md#longer-copies):
+
+| Setting | What happens |
+| --- | --- |
+| Keep both (default) | The best file and the longest file are both kept, because the longer one may hold extra content. |
+| Keep the longer file | The longest file is kept alone, unless the best file is clearly better. The shorter copy is deleted. |
+
+With **Keep the longer file**, the best file counts as clearly better when it has at least 1.5 times the real detail of the longest file. Then both are kept, as in the default.
+
+The card says "Keeps the longer file alone" and carries the flag `longer_kept` when it keeps only the longer file. A longest file that failed its health check is never kept this way. A card that keeps a file of a different length than the one it deletes is never batch accepted, so you always review it.
 
 ### Health check
 

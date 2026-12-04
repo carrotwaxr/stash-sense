@@ -226,6 +226,14 @@
     '_scale_\\d+(\\.\\d+)?x', '^(?!.*/originals).*/upscaled/',
   ].join(', ');
 
+  // What duplicate detection keeps when the best file is clearly shorter than another copy (#130).
+  // Keep in step with api/duplicates/keeper.py.
+  const LONGER_COPY_POLICIES = [
+    { value: 'keep_both', label: 'Keep both (the best file and the longer one, which may hold extra content)' },
+    { value: 'keep_longer', label: 'Keep the longer file alone, unless the best file is clearly better (1.5x the detail)' },
+  ];
+  const DEFAULT_LONGER_COPY = 'keep_both';
+
   // The codec guess is off unless the stored value says on (missing means off).
   function isOn(value) {
     return value === true || ['true', '1', 'yes', 'on'].includes(String(value).trim().toLowerCase());
@@ -572,6 +580,26 @@
     }));
     body.appendChild(upscaleRow);
 
+    // A longer copy (duplicate detection)
+    const longerRow = SS.createElement('div', { className: 'ss-setting-row-vertical' });
+    longerRow.appendChild(SS.createElement('label', {
+      className: 'ss-setting-label', textContent: 'Longer copies',
+    }));
+    longerRow.appendChild(SS.createElement('span', {
+      className: 'ss-setting-desc',
+      textContent: 'What duplicate detection keeps when the best file is clearly shorter than another copy of the same scene. The longer file may hold extra content, such as a supercut.',
+    }));
+    const longerSelect = SS.createElement('select', { className: 'ss-select' });
+    const storedLonger = String(config.longerCopyPolicy || '').trim().toLowerCase();
+    const longerPolicy = LONGER_COPY_POLICIES.some(p => p.value === storedLonger) ? storedLonger : DEFAULT_LONGER_COPY;
+    for (const p of LONGER_COPY_POLICIES) {
+      const opt = SS.createElement('option', { attrs: { value: p.value }, textContent: p.label });
+      if (p.value === longerPolicy) opt.selected = true;
+      longerSelect.appendChild(opt);
+    }
+    longerRow.appendChild(longerSelect);
+    body.appendChild(longerRow);
+
     // Quality flags
     const qualityRow = SS.createElement('div', { className: 'ss-setting-row-vertical' });
     qualityRow.appendChild(SS.createElement('label', {
@@ -654,6 +682,7 @@
         const patterns = patternsInput.value.trim();
         merged.upscalePatterns = patterns === DEFAULT_UPSCALE_PATTERNS ? '' : patterns;
         merged.upscaleCodecGuess = codecGuessInput.checked;
+        merged.longerCopyPolicy = longerSelect.value;
         merged.qualityReportOnly = reportOnlyInput.checked;
         for (const g of QUALITY_GROUP_FIELDS) {
           merged[g.key] = parseIdList(qualityGroupInputs[g.key].value).slice(0, 1).join(',');

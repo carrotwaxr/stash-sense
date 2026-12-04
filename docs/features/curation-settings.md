@@ -1,6 +1,6 @@
 # Curation Settings
 
-These settings apply to the Stash Sense curation features: an exclusion list of content nothing may touch, the video formats you would rather not keep, and how duplicate detection treats AI upscales. They are stored in Stash itself, so other tools can read them too.
+These settings apply to the Stash Sense curation features: an exclusion list of content nothing may touch, the video formats you would rather not keep, how duplicate detection treats AI upscales, and which copy it keeps when one is longer. They are stored in Stash itself, so other tools can read them too.
 
 Edit them in **Stash Sense > Settings > Curation**.
 
@@ -64,6 +64,15 @@ A Topaz encoder tag in the file always marks an upscale, whatever the patterns s
 
 **Guess upscales from codec and size** is off by default. When on, an av1 file counts as an upscale if it has at least 1.2 times the pixels of every non-av1 copy, or is larger than every other copy. Turn it on if you re-encode your upscales to av1 and keep the originals in other codecs.
 
+## Longer copies
+
+**Longer copies** decides what [duplicate detection](duplicate-detection.md#a-longer-copy) keeps when the best file is clearly shorter than another copy of the same scene. It is one of:
+
+- **Keep both** (`keep_both`, the default). The best file and the longest file are both kept, because the longer one may hold extra content.
+- **Keep the longer file** (`keep_longer`). The longest file is kept alone and the shorter copy is deleted. When the best file has at least 1.5 times the real detail of the longest, both are kept as in the default.
+
+Choose the second if you would rather keep the fuller cut unless the shorter file is much sharper. A longest file that failed its health check is never kept this way.
+
 ## Reading the settings from other tools
 
 The settings live in the `stash-sense` plugin's configuration in Stash. Any tool with a Stash API key can read them:
@@ -84,6 +93,7 @@ query { configuration { plugins } }
 | `upscalePolicy` | `none` (default), `keep_original` or `keep_both` |
 | `upscalePatterns` | Comma-separated upscale name patterns; empty means the defaults above |
 | `upscaleCodecGuess` | Boolean, off by default: guess upscales from codec and size |
+| `longerCopyPolicy` | `keep_both` (default) or `keep_longer`: what to keep when the best file is clearly shorter than another copy |
 | `qualityReportOnly` | Boolean, on by default: [quality flag](quality-flags.md) cards record answers and change nothing |
 | `qualityGroupBroken`, `qualityGroupRip`, `qualityGroupBelowStudio`, `qualityGroupFormat` | One group id each: the work-queue group an accepted quality card adds the scene to |
 | `qualityPeerPercentile` | Number from 1 to 50, default 10: the below-studio percentile |

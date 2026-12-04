@@ -151,6 +151,7 @@
 
   const FLAG_LABELS = {
     supercut_candidate: 'longer cut kept too',
+    longer_kept: 'longer copy kept',
     upscale_pair: 'upscale + original',
     held_unhealthy: 'held: no healthy file',
     tie: 'practically equal',
