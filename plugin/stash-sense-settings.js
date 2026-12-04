@@ -650,7 +650,9 @@
         merged.disfavoredVideoCodecs = parseNameList(codecInput.value).join(',');
         merged.disfavoredContainers = parseNameList(containerInput.value).join(',');
         merged.upscalePolicy = policySelect.value;
-        merged.upscalePatterns = patternsInput.value.trim() || DEFAULT_UPSCALE_PATTERNS;
+        // blank stores "the defaults", so a later release's new default patterns still reach this library
+        const patterns = patternsInput.value.trim();
+        merged.upscalePatterns = patterns === DEFAULT_UPSCALE_PATTERNS ? '' : patterns;
         merged.upscaleCodecGuess = codecGuessInput.checked;
         merged.qualityReportOnly = reportOnlyInput.checked;
         for (const g of QUALITY_GROUP_FIELDS) {
@@ -665,7 +667,7 @@
         );
         codecInput.value = merged.disfavoredVideoCodecs;
         containerInput.value = merged.disfavoredContainers;
-        patternsInput.value = merged.upscalePatterns;
+        patternsInput.value = merged.upscalePatterns || DEFAULT_UPSCALE_PATTERNS;
       } catch (e) {
         setStatus(`Save failed: ${e.message}`, 'error');
         saveBtn.disabled = false;
