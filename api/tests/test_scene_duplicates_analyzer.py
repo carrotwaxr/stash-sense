@@ -492,6 +492,20 @@ async def test_upscale_without_the_keep_both_setting_makes_a_card(stash, db, wor
     assert rec.details["suggestion"]["delete"] == ["h-orig"]
 
 
+async def test_the_longer_copy_setting_decides_a_scene_with_a_longer_second_file(stash, db, world, health_calls,
+                                                                                exclusion):
+    """Both files kept means no card; keep_longer keeps the longer file alone, so the shorter one is deleted."""
+    _two_file_scene(stash, world, "/lib/long.mp4", codec="h264", width=560, height=420, duration=3000.0)
+    await run(stash, db)
+    assert recs(db, status="pending") == []
+    exclusion["settings"] = CurationSettings.from_plugin_config({"longerCopyPolicy": "keep_longer"})
+    await run(stash, db)
+    [rec] = recs(db, status="pending")
+    assert rec.details["suggestion"]["keep"] == ["h-copy"]
+    assert rec.details["suggestion"]["delete"] == ["h-orig"]
+    assert rec.details["suggestion"]["flags"] == ["longer_kept"]
+
+
 async def test_a_worse_second_copy_in_one_scene_still_makes_a_card(stash, db, world, health_calls):
     _two_file_scene(stash, world, "/lib/copy.mp4", codec="mpeg4", width=320, height=240)
     await run(stash, db)

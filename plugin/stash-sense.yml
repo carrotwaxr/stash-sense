@@ -59,6 +59,10 @@ settings:
     displayName: Guess upscales from codec and size
     description: When on, an av1 file with clearly more pixels than its non-av1 copies, or larger than all of them, counts as an upscale. Off by default.
     type: BOOLEAN
+  longerCopyPolicy:
+    displayName: Longer copies
+    description: What duplicate detection keeps when the best file is clearly shorter than another copy. keep_both (the default) keeps both; keep_longer keeps the longer file alone unless the best file has twice its detail. Easiest to edit in Stash Sense > Settings > Curation.
+    type: STRING
   qualityReportOnly:
     displayName: Quality flags - report only
     description: When on (the default), quality flags are only reported on review cards and accepting one changes nothing. Turn off to let accepted cards add scenes to the groups below.

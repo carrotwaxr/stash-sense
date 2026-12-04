@@ -5,9 +5,11 @@ import re
 
 from duplicates.keeper import (
     DEFAULT_UPSCALE_PATTERNS,
+    LONGER_DETAIL_RATIO,
     FileFeatures,
     UpscaleRules,
     better,
+    effective_detail,
     is_upscale,
     split_patterns,
     suggest,
@@ -202,6 +204,65 @@ def test_longer_but_worse_keeps_both():
     # a short gap is not a supercut
     s = suggest([mk("best", duration=1180.0), _720("long", duration=1200.0)])
     assert s.keep == ["best"] and "supercut_candidate" not in s.flags
+
+
+def _card_124846():
+    """The owner's card 124846: the shorter file has about 1.51x the effective detail and sits inside the longer."""
+    short = mk("short", codec="wmv2", width=768, height=432, bit_rate=2_393_885, fps=29.97, duration=1957.19, ext="wmv")
+    long_ = mk("long", codec="h264", width=624, height=352, bit_rate=1_044_563, fps=29.97, duration=2244.14)
+    return short, long_
+
+
+def test_longer_copy_keep_both_is_the_default():
+    short, long_ = _card_124846()
+    assert 1.5 < effective_detail(short)[0] / effective_detail(long_)[0] < LONGER_DETAIL_RATIO
+    for kw in ({}, {"longer_copy": "keep_both"}):
+        s = suggest([short, long_], **kw)
+        assert set(s.keep) == {"short", "long"} and s.keep[0] == "short" and s.delete == []
+        assert s.flags == ["supercut_candidate"]
+
+
+def test_keep_longer_keeps_the_longer_file_alone_when_the_best_is_not_much_better():
+    short, long_ = _card_124846()
+    s = suggest([short, long_], longer_copy="keep_longer")
+    assert s.keep == ["long"] and s.delete == ["short"]
+    assert s.flags == ["longer_kept"]
+    assert "longer file" in s.reason and "not much better" in s.reason
+    assert not s.held
+
+
+def test_keep_longer_keeps_both_when_the_best_is_clearly_better():
+    hd = mk("hd", width=1920, height=1080, bit_rate=8_000_000, duration=900.0)
+    sd = mk("sd", width=640, height=360, bit_rate=700_000, duration=1500.0)
+    assert effective_detail(hd)[0] >= LONGER_DETAIL_RATIO * effective_detail(sd)[0]
+    s = suggest([hd, sd], longer_copy="keep_longer")
+    assert set(s.keep) == {"hd", "sd"} and s.keep[0] == "hd"
+    assert s.flags == ["supercut_candidate"]
+
+
+def test_keep_longer_never_keeps_an_unhealthy_longest_file():
+    short, long_ = _card_124846()
+    for bad in ("suspect", "missing"):
+        s = suggest([short, long_], longer_copy="keep_longer", health={"long": bad})
+        assert s.keep == ["short"] and s.delete == ["long"]
+        assert "longer_kept" not in s.flags and "supercut_candidate" not in s.flags
+
+
+def test_keep_longer_leaves_a_short_gap_and_the_longest_best_file_alone():
+    s = suggest([mk("best", duration=1180.0), _720("long", duration=1200.0)], longer_copy="keep_longer")
+    assert s.keep == ["best"] and s.flags == []
+    s = suggest([_720("best", duration=900.0), mk("long", duration=1500.0)], longer_copy="keep_longer")
+    assert s.keep == ["long"] and s.flags == []
+
+
+def test_keep_longer_leaves_contained_and_upscale_pairs_alone():
+    short, long_ = _card_124846()
+    both = suggest([short, long_], kind="contained", longer_copy="keep_longer")
+    assert both.keep == suggest([short, long_], kind="contained").keep
+    up = mk("up", codec="av1", width=3840, height=2160, bit_rate=20_000_000, upscale_name=True, duration=900.0)
+    s = suggest([up, mk("o1", duration=1500.0), mk("o2", duration=1500.0, bit_rate=1_000_000)],
+                upscale=OWNER, longer_copy="keep_longer")
+    assert "upscale_pair" in s.flags and "longer_kept" not in s.flags
 
 
 def test_broken_keeper_falls_through():

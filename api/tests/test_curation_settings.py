@@ -219,6 +219,28 @@ def test_plugin_prefills_the_same_default_patterns():
     assert tuple(re.findall(r"value: '(\w+)'", policies)) == UPSCALE_POLICIES
 
 
+# ---------------- longer copy (#130) ----------------
+
+def test_longer_copy_policy_default_and_values():
+    for cfg in (None, {}, {"longerCopyPolicy": ""}, {"longerCopyPolicy": "delete_it"}):
+        assert CurationSettings.from_plugin_config(cfg).longer_copy_policy == "keep_both"
+    assert CurationSettings().longer_copy_policy == "keep_both"
+    s = CurationSettings.from_plugin_config({"longerCopyPolicy": " KEEP_LONGER "})
+    assert s.longer_copy_policy == "keep_longer"
+    assert s.to_dict()["longer_copy_policy"] == "keep_longer"
+
+
+def test_plugin_offers_the_same_longer_copy_policies():
+    import re
+    from pathlib import Path
+
+    from duplicates.keeper import DEFAULT_LONGER_COPY, LONGER_COPY_POLICIES
+    js = (Path(__file__).resolve().parents[2] / "plugin" / "stash-sense-settings.js").read_text()
+    policies = re.search(r"const LONGER_COPY_POLICIES = \[(.*?)\];", js, re.S).group(1)
+    assert tuple(re.findall(r"value: '(\w+)'", policies)) == LONGER_COPY_POLICIES
+    assert re.search(r"const DEFAULT_LONGER_COPY = '(\w+)'", js).group(1) == DEFAULT_LONGER_COPY
+
+
 # ---------------- resolution ----------------
 
 async def test_descendants_of_excluded_tag_group_and_studio_are_excluded(stash, library, real_cache):

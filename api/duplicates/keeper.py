@@ -272,13 +272,20 @@ class KeeperSuggestion:
     keep: list[str]  # FileFeatures.key, best first
     delete: list[str]
     reason: str  # one sentence shown on the card
-    flags: list[str]  # supercut_candidate, upscale_pair, held_unhealthy, tie, split_first
+    flags: list[str]  # supercut_candidate, longer_kept, upscale_pair, held_unhealthy, tie, split_first
     held: bool = False
 
 
 BAD_HEALTH = frozenset({"suspect", "missing"})
 SUPERCUT_MIN_GAP = 60.0
 SUPERCUT_FRACTION = 0.05
+
+# What to do when the best file is clearly shorter than another copy (the "longer copy" setting):
+#   keep_both    keep the best file and the longest, since the longest may hold extra content
+#   keep_longer  keep the longest alone unless the best file has LONGER_DETAIL_RATIO times its detail
+LONGER_COPY_POLICIES = ("keep_both", "keep_longer")
+DEFAULT_LONGER_COPY = "keep_both"
+LONGER_DETAIL_RATIO = 2.0   # 124846: 432p wmv2 vs 352p h264 is 1.51x, and the owner keeps the longer
 
 
 def _sentence(why: str) -> str:
@@ -295,6 +302,7 @@ def suggest(
     disfavored_codecs: frozenset[str] | set[str] = frozenset(),
     disfavored_containers: frozenset[str] | set[str] = frozenset(),
     upscale: UpscaleRules = DEFAULT_UPSCALE_RULES,
+    longer_copy: str = DEFAULT_LONGER_COPY,
 ) -> KeeperSuggestion:
     """Which files of a duplicate set to keep. Sorted by key first, so the card order never matters."""
     fs = sorted(files, key=lambda f: f.key)
@@ -375,6 +383,11 @@ def suggest(
     if kind == "duplicate":
         longest = max(healthy, key=lambda f: f.duration)  # first by key on equal durations
         if champ.duration < longest.duration - max(SUPERCUT_MIN_GAP, SUPERCUT_FRACTION * longest.duration):
+            if longer_copy == "keep_longer" and _detail(champ)[0] < LONGER_DETAIL_RATIO * _detail(longest)[0]:
+                flags.append("longer_kept")
+                reason = ("Keeps the longer file alone: it holds more content and the shorter copy is not much "
+                          "better.")
+                return result([longest], reason, flags)
             keep.append(longest)
             flags.append("supercut_candidate")
             reason += " The longest file is kept too because it may hold extra content."

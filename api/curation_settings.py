@@ -1,5 +1,5 @@
-"""Curation settings shared through Stash (#125): the exclusion list, disfavored formats, quality flags and
-AI upscale handling.
+"""Curation settings shared through Stash (#125): the exclusion list, disfavored formats, quality flags,
+AI upscale handling and the longer-copy policy.
 
 They live in the stash-sense plugin's settings in Stash, so any tool with a
 Stash API key can read them from ``configuration { plugins }``. Each value is
@@ -18,8 +18,10 @@ import time
 from dataclasses import asdict, dataclass
 
 from duplicates.keeper import (
+    DEFAULT_LONGER_COPY,
     DEFAULT_UPSCALE_PATTERNS,
     DEFAULT_UPSCALE_POLICY,
+    LONGER_COPY_POLICIES,
     UPSCALE_POLICIES,
     UpscaleRules,
     split_patterns,
@@ -38,6 +40,8 @@ KEY_QUALITY_PERCENTILE = "qualityPeerPercentile"
 KEY_UPSCALE_POLICY = "upscalePolicy"
 KEY_UPSCALE_PATTERNS = "upscalePatterns"
 KEY_UPSCALE_CODEC_GUESS = "upscaleCodecGuess"
+# What duplicate detection keeps when the best file is clearly shorter than another copy (#130).
+KEY_LONGER_COPY_POLICY = "longerCopyPolicy"
 # Quality flag -> the setting holding the one work-queue group id for it (#133).
 QUALITY_GROUP_KEYS = {
     "broken": "qualityGroupBroken",
@@ -123,6 +127,11 @@ def _parse_upscale_policy(value) -> str:
     return s if s in UPSCALE_POLICIES else DEFAULT_UPSCALE_POLICY
 
 
+def _parse_longer_copy_policy(value) -> str:
+    s = str(value or "").strip().lower()
+    return s if s in LONGER_COPY_POLICIES else DEFAULT_LONGER_COPY
+
+
 def _parse_upscale_patterns(value) -> tuple[str, ...]:
     """Unset or blank means the default patterns."""
     return split_patterns(value) or DEFAULT_UPSCALE_PATTERNS
@@ -146,6 +155,7 @@ class CurationSettings:
     upscale_policy: str = DEFAULT_UPSCALE_POLICY
     upscale_patterns: tuple[str, ...] = DEFAULT_UPSCALE_PATTERNS
     upscale_codec_guess: bool = False
+    longer_copy_policy: str = DEFAULT_LONGER_COPY
 
     @classmethod
     def from_plugin_config(cls, cfg: dict | None) -> CurationSettings:
@@ -167,6 +177,7 @@ class CurationSettings:
             upscale_policy=_parse_upscale_policy(cfg.get(KEY_UPSCALE_POLICY)),
             upscale_patterns=_parse_upscale_patterns(cfg.get(KEY_UPSCALE_PATTERNS)),
             upscale_codec_guess=_parse_bool(cfg.get(KEY_UPSCALE_CODEC_GUESS), False),
+            longer_copy_policy=_parse_longer_copy_policy(cfg.get(KEY_LONGER_COPY_POLICY)),
         )
 
     @property

@@ -481,6 +481,48 @@ async def test_upscale_settings_decide_the_keeper(stash, db, monkeypatch):
     assert (p.default_option["keep"], p.default_option["keep_extra"]) == ("bbbb", "")
 
 
+async def test_longer_copy_setting_decides_the_longer_file(stash, db, monkeypatch):
+    # a is shorter and a little sharper (1.25x the detail); b is 5 times as long
+    s1, s2, fa, fb = pair(stash, a={"duration": 600.0, "width": 720, "height": 400, "md5": "ma"},
+                          b={"duration": 3000.0, "width": 640, "height": 360, "md5": "mb"})
+    rec = rec_for(db, "duplicate", [s1, s2])
+    policy = {}
+
+    async def current(stash, **kw):
+        return Exclusion(CurationSettings.from_plugin_config(policy), frozenset(), 0.0)
+
+    monkeypatch.setattr(curation_settings, "current", current)
+    p = await RT.preview(rec, None, stash)   # default: both kept, so nothing is deleted
+    assert (p.default_option["keep"], p.default_option["keep_extra"]) == ("aaaa", "bbbb")
+    assert "supercut_candidate" in p.evidence["flags"] and p.plan.delete_files == []
+    policy["longerCopyPolicy"] = "keep_longer"
+    p = await RT.preview(rec, None, stash)
+    assert (p.default_option["keep"], p.default_option["keep_extra"]) == ("bbbb", "")
+    assert p.evidence["flags"] == ["longer_kept"] and len(p.plan.delete_files) == 1
+    assert "longer file" in p.evidence["keeper_reason"]
+    assert not p.high_confidence    # the kept file differs in duration from the deleted one
+    # a clearly better short file: both kept again
+    stash.files[fa]["bit_rate"] = 5_000_000
+    stash.files[fa].update(width=1920, height=1080)
+    p = await RT.preview(rec, None, stash)
+    assert (p.default_option["keep"], p.default_option["keep_extra"]) == ("aaaa", "bbbb")
+    assert "supercut_candidate" in p.evidence["flags"]
+
+
+def test_batch_needs_the_same_duration_for_the_same_encode():
+    from review.duplicates import _File, _same_encode
+    from duplicates.keeper import FileFeatures
+
+    def f(key, duration):
+        feat = FileFeatures(key=key, codec="h264", width=640, height=360, bit_rate=1_000_000, fps=30.0,
+                            duration=duration, size=GB, ext="mp4")
+        return _File("1", {}, feat)
+
+    assert _same_encode(f("a", 600.0), [f("b", 600.9)])
+    assert not _same_encode(f("a", 600.0), [f("b", 602.0)])
+    assert not _same_encode(f("a", 600.0), [f("b", 3000.0)])
+
+
 async def test_target_missing(stash, db):
     s1, s2, fa, fb = pair(stash)
     rec = rec_for(db, "duplicate", [s1, s2])
