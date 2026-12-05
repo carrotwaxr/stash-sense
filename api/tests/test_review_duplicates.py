@@ -56,8 +56,9 @@ def svc(db, store, stash):
 RT = SceneDuplicatesReviewType()
 
 
-def rec_for(db, cls, scene_ids, *, files=None, moments=None):
-    """A scene_duplicates rec; files[i] is the oshash of scene_ids[i]'s file named in the pair."""
+def rec_for(db, cls, scene_ids, *, files=None, moments=None, review_of=None):
+    """A scene_duplicates rec; files[i] is the oshash of scene_ids[i]'s file named in the pair. ``review_of``: the
+    class a review card's pairs would have had without the frame check."""
     pairs = []
     for i in range(1, len(scene_ids)):
         m = (moments or {}).get(i, {"t_a": 60, "t_b": 60})
@@ -65,10 +66,13 @@ def rec_for(db, cls, scene_ids, *, files=None, moments=None):
             "scene_a": scene_ids[0], "scene_b": scene_ids[i],
             "file_a": files[0] if files else None, "file_b": files[i] if files else None,
             "sources": ["phash"], "cls": cls, "evidence": {}, "moment": m,
+            **({"review_of": review_of} if review_of else {}),
         })
+    details = {"cls": cls, "scene_ids": list(scene_ids), "pairs": pairs}
+    if review_of:
+        details["review_of"] = review_of
     rid = db.create_recommendation(
-        "scene_duplicates", "scene_set", f"{cls}:{'-'.join(scene_ids)}",
-        {"cls": cls, "scene_ids": list(scene_ids), "pairs": pairs}, confidence=1.0,
+        "scene_duplicates", "scene_set", f"{cls}:{'-'.join(scene_ids)}", details, confidence=1.0,
     )
     return db.get_recommendation(rid)
 
@@ -437,6 +441,139 @@ async def test_contained_user_deletes_short_of_split_first_card(svc, stash, db):
 
     await accept(svc, rec, {"keep": "aaaa", "keep_extra": ""})
     assert list(stash.scenes) == [s1] and fb not in stash.files and fa in stash.files
+
+
+STASHDB = [{"endpoint": "https://stashdb.org/graphql", "stash_id": "x"}]
+
+
+async def test_contained_excerpt_of_a_single_scene_merges_and_deletes(svc, stash, db, monkeypatch):
+    """Card 124869: the long file's scene is one StashDB scene, so the clip is an excerpt, not a split to wait for."""
+    async def keep_longer(stash, **kw):
+        return Exclusion(CurationSettings.from_plugin_config({"longerCopyPolicy": "keep_longer"}), frozenset(), 0.0)
+
+    monkeypatch.setattr(curation_settings, "current", keep_longer)
+    s1, s2, fa, fb = pair(stash, a={"duration": 2886.0, "width": 960, "height": 540},
+                          b={"duration": 310.0, "width": 1280, "height": 720},
+                          sa={"stash_ids": STASHDB, "organized": True}, sb={"title": "clip", "tag_ids": ["t1"]})
+    rec = rec_for(db, "contained", [s2, s1])
+    p = await RT.preview(rec, None, stash)
+    assert p.evidence["flags"] == ["excerpt"]
+    assert [f.file_id for f in p.plan.delete_files] == [fb]
+    assert p.plan.merge.destination == s1 and p.plan.merge.sources == [s2]
+    assert p.plan.merge.values == {"tag_ids": ["t1"]}
+    assert not p.high_confidence
+    await accept(svc, rec)
+    assert list(stash.scenes) == [s1] and fb not in stash.files and fa in stash.files
+
+    # without a stash-box ID on the long scene it waits for the split
+    s3, s4, *_ = pair(stash, a={"oshash": "l2", "duration": 2886.0}, b={"oshash": "s2", "duration": 310.0})
+    p = await RT.preview(rec_for(db, "contained", [s3, s4]), None, stash)
+    assert p.evidence["flags"] == ["split_first"] and p.plan.delete_files == []
+
+
+# ---------------- review cards the frame check made ----------------
+
+def grey_contained(stash, db):
+    """Card 124869 as the frame check left it: a clip inside a longer StashDB scene, frames only somewhat alike."""
+    s1, s2, fa, fb = pair(stash, a={"duration": 2886.0, "width": 960, "height": 540},
+                          b={"duration": 310.0, "width": 1280, "height": 720},
+                          sa={"stash_ids": STASHDB, "organized": True}, sb={"title": "clip", "tag_ids": ["t1"]})
+    return rec_for(db, "review", [s2, s1], review_of="contained"), s1, s2, fa, fb
+
+
+async def test_review_of_contained_changes_nothing_by_default(svc, stash, db):
+    rec, s1, s2, fa, fb = grey_contained(stash, db)
+    p = await RT.preview(rec, None, stash)
+    assert p.plan.is_empty and p.plan.merge is None and p.plan.delete_files == []
+    assert p.default_option == {"keep": "", "keep_extra": ""}
+    assert [c["field"] for c in p.choices] == ["keep", "keep_extra"]
+    keep = next(c for c in p.choices if c["field"] == "keep")
+    assert [v["value"] for v in keep["values"]] == ["", "bbbb", "aaaa"]
+    assert not p.high_confidence
+    assert p.evidence["cls"] == "review" and p.evidence["review_of"] == "contained"
+    assert "Accept only resolves" in p.summary
+
+    out = await accept(svc, rec)
+    assert out["entry"]["status"] == "applied" and stash.writes == 0
+    assert {s1, s2} <= set(stash.scenes) and {fa, fb} <= set(stash.files)
+
+
+async def test_review_of_contained_honours_a_picked_keeper(svc, stash, db):
+    rec, s1, s2, fa, fb = grey_contained(stash, db)
+    p = await RT.preview(rec, {"keep": "aaaa", "keep_extra": ""}, stash)
+    assert [f.file_id for f in p.plan.delete_files] == [fb]
+    assert p.plan.merge.destination == s1 and p.plan.merge.sources == [s2]
+    assert p.plan.merge.values == {"tag_ids": ["t1"]}
+    assert not p.high_confidence
+
+    # picking the short file still keeps the long one, and nothing merges
+    for pick in ({"keep": "bbbb", "keep_extra": ""}, {"keep": "bbbb", "keep_extra": "aaaa"}):
+        p = await RT.preview(rec, pick, stash)
+        assert p.plan.delete_files == [] and p.plan.merge is None
+
+    out = await accept(svc, rec, {"keep": "aaaa", "keep_extra": ""})
+    assert out["entry"]["status"] == "applied"
+    assert list(stash.scenes) == [s1] and fb not in stash.files and fa in stash.files
+
+
+async def test_review_of_duplicate_is_never_batched(svc, stash, db):
+    # identical files: a plain duplicate card would be batch eligible
+    s1, s2, fa, fb = pair(stash, a={"md5": "same"}, b={"md5": "same"})
+    rec = rec_for(db, "review", [s1, s2], review_of="duplicate")
+    p = await RT.preview(rec, None, stash)
+    assert p.plan.is_empty and not p.high_confidence
+    for pick in ({"keep": "aaaa"}, {"keep": "aaaa", "keep_extra": ""}):
+        p = await RT.preview(rec, pick, stash)
+        assert [f.file_id for f in p.plan.delete_files] == [fb] and p.plan.merge.destination == s1
+        assert not p.high_confidence
+    assert (await RT.preview(rec, None, stash)).high_confidence is False
+
+
+async def test_review_of_mislabel_stays_keep_all(stash, db):
+    s1, s2, *_ = pair(stash, b={"width": 1280, "height": 720})
+    p = await RT.preview(rec_for(db, "review", [s1, s2], review_of="mislabel"), None, stash)
+    assert p.plan.is_empty and p.choices == []
+    assert p.default_option == {"keep": "aaaa", "keep_extra": ""}
+
+
+async def test_plain_review_card_is_unchanged(stash, db):
+    s1, s2, *_ = pair(stash, b={"width": 1280, "height": 720})
+    rec = rec_for(db, "review", [s1, s2])
+    p = await RT.preview(rec, None, stash)
+    assert p.plan.is_empty and p.choices == [] and "review_of" not in p.evidence
+    assert p.default_option == {"keep": "aaaa", "keep_extra": ""}
+    p = await RT.preview(rec, {"keep": "bbbb"}, stash)
+    assert p.plan.is_empty
+    with pytest.raises(InvalidOption):
+        await RT.preview(rec, {"keep": ""}, stash)
+
+
+# ---------------- curator work-queue groups ----------------
+
+async def test_curator_groups_follow_only_kept_files(svc, stash, db):
+    movie = stash.add_group("Some Movie")
+    cull = stash.add_group("[curator] Cull: U unidentified")
+    cuts = stash.add_group("[curator] Split Cuts")
+    mine = stash.add_group("[curator] Week · New Acquisitions")
+    s1, s2, fa, fb = pair(
+        stash, b={"width": 1280, "height": 720},
+        sa={"play_count": 2, "groups": [{"group_id": mine, "scene_index": None}]},
+        sb={"groups": [{"group_id": cull, "scene_index": None}, {"group_id": movie, "scene_index": 3},
+                       {"group_id": cuts, "scene_index": None}]})
+    rec = rec_for(db, "duplicate", [s1, s2])
+    p = await RT.preview(rec, None, stash)
+    assert [f.file_id for f in p.plan.delete_files] == [fb] and p.plan.merge.destination == s1
+    # the source's file is deleted: its curator labels go with it, the movie stays; the destination's own stay
+    assert p.plan.merge.values["groups"] == [{"group_id": mine, "scene_index": None},
+                                             {"group_id": movie, "scene_index": 3}]
+    await accept(svc, rec)
+    assert {g["group_id"] for g in stash.scenes[s1]["groups"]} == {mine, movie}
+
+    # a source whose file is kept carries its curator labels along with the file
+    s3, s4, *_ = pair(stash, a={"oshash": "lv1"}, b={"oshash": "lv2"}, sa={"play_count": 1},
+                      sb={"groups": [{"group_id": cuts, "scene_index": None}]})
+    p = await RT.preview(rec_for(db, "language_variant", [s3, s4]), None, stash)
+    assert p.plan.merge.destination == s3 and p.plan.merge.values["groups"] == [{"group_id": cuts, "scene_index": None}]
 
 
 async def test_no_codec_mention_when_lists_empty(stash, db, monkeypatch):

@@ -40,6 +40,14 @@ def test_pair_classes_stay_pairs():
 def test_review_pairs():
     items, _ = build_items([v("20", "4", "review")])
     assert items[0].key == "review:4-20" and items[0].cls == "review"
+    assert "review_of" not in items[0].to_details() and "review_of" not in items[0].pairs[0]
+
+
+def test_review_pair_keeps_the_class_the_frame_check_held_back():
+    items, _ = build_items([(*v("20", "4", "review"), "contained")])
+    details = items[0].to_details()
+    assert details["cls"] == "review" and details["review_of"] == "contained"
+    assert details["pairs"][0]["review_of"] == "contained"
 
 
 def test_different_produces_nothing():

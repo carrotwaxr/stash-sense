@@ -69,7 +69,7 @@ Every card has a class. The class decides what the card offers and what accept d
 | **Contained** | One scene sits inside a longer file. | The longer file is never deleted. See [Contained cards](#contained-cards). |
 | **Language variant** | The same picture with another soundtrack. | Merge the scenes and keep every file. |
 | **Mislabel** | The files match, but the metadata disagrees: different Stash-Box IDs, studios, or no performer in common. | Choose which scene has the right metadata. The scenes merge into it. |
-| **Review** | The evidence is unclear. | Nothing changes. Look at the pair, then resolve it. |
+| **Review** | The evidence is unclear. | Nothing changes by default. Look at the pair, then resolve it. If the frame check made it from a duplicate or contained pair, you can still pick a file to keep. See [Review cards](#review-cards). |
 
 A shared music bed or an intro sting is not enough for any class. Pairs that share only that are left out.
 
@@ -148,7 +148,7 @@ On the owner's library, the suggestion matched the recorded pick in 92.8% of 567
 
 Accept runs the outcome the card shows, in this order:
 
-1. **Merge the scenes in Stash.** The scene with the most history stays. Scenes with a play count, an O count, a rating, the organized flag or groups rank first. Empty fields on it are filled from the others. Performers, tags, URLs, groups and galleries are unioned. Play and O history moves to the scene that stays.
+1. **Merge the scenes in Stash.** The scene with the most history stays. Scenes with a play count, an O count, a rating, the organized flag or groups rank first. Empty fields on it are filled from the others. Performers, tags, URLs, groups and galleries are unioned. Play and O history moves to the scene that stays. A stash-curator work-queue group (named `[curator] ...`) comes along only when a file of its scene is kept, since it describes that file.
 2. **Delete the files not kept.** A confirm names each file by path and size first. If Stash has a trash folder (**Settings > System > Trash path**), the files go there. If not, they are **permanently deleted**.
 
 If a scene changed after the card loaded, accept is refused and the card reloads. Every accept is logged, and metadata can be reverted from the [apply log](review.md#the-apply-log). Deleted files cannot be brought back.
@@ -158,6 +158,8 @@ If a scene changed after the card loaded, accept is refused and the card reloads
 Quality decides, and the workflow is always merge first (to collect the metadata), then delete the lower-quality file. The longer file is never deleted.
 
 - **The longer file holds several scenes** (it is at least 1.5 times as long as the shorter file). No card is made yet, since there is nothing to change: a scene must not merge into an unsplit multi-scene file. [Split detection](split-detection.md) runs first. Once the longer file is split, the next run pairs the split-out scene with the shorter one as a plain duplicate. This holds however many files each scene has, such as a short scene with an original and its upscale.
+- **The longer file is one known scene.** Its scene has a Stash-Box ID and the file runs at most 90 minutes. Then the shorter file is an excerpt, such as a clip from a tube site, and there is nothing to split. The shorter scene merges into the longer one and the shorter file is deleted. The card carries the flag `excerpt`. The 90 minute cap matters because StashDB sometimes lists a whole movie as one scene. With several short files, such as a clip and its upscale, every short file is deleted.
+- **An excerpt that is better.** Under **Keep the longer file**, the excerpt must have twice the real detail of the longer file to stay. Under the default, the usual keeper rules decide. When the excerpt stays, both files are kept and no card is made.
 - **A re-cut where the shorter file is strictly better.** Both files stay and the scenes stay separate, so no card is made. The same goes for a set a health check holds back, and for a re-cut with several short copies, whose extra copy gets its own card within its scene.
 - **A re-cut at equal quality, or where the longer cut is better.** At equal quality the longer, more complete cut is kept. The shorter scene merges into the longer cut's scene, whatever history either has: the longer scene's values win, empty fields are filled from the shorter scene, and performers, tags, URLs, groups and galleries are unioned. Then the shorter file is deleted.
 
@@ -166,6 +168,10 @@ If you pick another option on the card, it is honored: choosing to keep only the
 ### Mislabel cards
 
 A mislabel card never unions metadata. The scene you pick as having the right metadata keeps its fields exactly as they are, and nothing is copied in from the other scene.
+
+### Review cards
+
+A review card made by the frame check remembers what the pair would have been. When that was a duplicate or contained pair, the card offers the same file choices as that class. By default it keeps every file and merges nothing, so accepting it changes nothing. If you pick a file to keep, the card acts like that class: it deletes the files you did not keep and merges the scenes. On a contained pair the longer file is still never deleted. These cards are never in the batch accept. A review card from a mislabel or language variant pair, or any other review card, offers no choices.
 
 ### Your pick is remembered
 

@@ -11,6 +11,7 @@ How upscales are found and treated comes from `UpscaleRules`, built from the use
 import functools
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 # Relative compression efficiency against h264 (a kb/s of hevc carries 1.6x the detail of a kb/s of h264).
@@ -272,7 +273,7 @@ class KeeperSuggestion:
     keep: list[str]  # FileFeatures.key, best first
     delete: list[str]
     reason: str  # one sentence shown on the card
-    flags: list[str]  # supercut_candidate, longer_kept, upscale_pair, held_unhealthy, tie, split_first
+    flags: list[str]  # supercut_candidate, longer_kept, upscale_pair, held_unhealthy, tie, split_first, excerpt
     held: bool = False
 
 
@@ -286,6 +287,22 @@ SUPERCUT_FRACTION = 0.05
 LONGER_COPY_POLICIES = ("keep_both", "keep_longer")
 DEFAULT_LONGER_COPY = "keep_both"
 LONGER_DETAIL_RATIO = 2.0   # 124846: 432p wmv2 vs 352p h264 is 1.51x, and the owner keeps the longer
+
+# A long file whose scene has a stash-box ID is one known scene, not an unsplit multi-scene file, so a shorter file
+# inside it is an excerpt (card 124869: a 310 s clip of a 2886 s scene). StashDB sometimes lists a whole movie as one
+# "scene", so the file must also be no longer than this.
+EXCERPT_MAX_LONG_S = 5400.0
+
+
+def known_single_scene(scene: dict, duration: float) -> bool:
+    """Whether a file of this Stash scene (review shape, with ``stash_ids``) is one known scene."""
+    has_id = any(s.get("stash_id") for s in scene.get("stash_ids") or [])
+    return has_id and 0 < duration <= EXCERPT_MAX_LONG_S
+
+
+def single_scene_keys(files: Iterable[tuple[FileFeatures, dict]]) -> frozenset[str]:
+    """Keys of the (file, its scene) pairs whose file is one known scene: ``suggest``'s ``single_scene``."""
+    return frozenset(f.key for f, scene in files if known_single_scene(scene, f.duration))
 
 
 def _sentence(why: str) -> str:
@@ -303,8 +320,12 @@ def suggest(
     disfavored_containers: frozenset[str] | set[str] = frozenset(),
     upscale: UpscaleRules = DEFAULT_UPSCALE_RULES,
     longer_copy: str = DEFAULT_LONGER_COPY,
+    single_scene: frozenset[str] = frozenset(),
 ) -> KeeperSuggestion:
-    """Which files of a duplicate set to keep. Sorted by key first, so the card order never matters."""
+    """Which files of a duplicate set to keep. Sorted by key first, so the card order never matters.
+
+    ``single_scene`` holds the keys of files known to be one scene (``single_scene_keys``): a contained set whose
+    long file is one of them deletes its shorter files as excerpts instead of waiting for a split."""
     fs = sorted(files, key=lambda f: f.key)
     health = health or {}
     kw = dict(kind=kind, disfavored_codecs=disfavored_codecs, disfavored_containers=disfavored_containers,
@@ -324,7 +345,27 @@ def suggest(
         kept = {f.key for f in keep}
         return KeeperSuggestion([f.key for f in keep], [f.key for f in fs if f.key not in kept], reason, flags)
 
-    healthy = [f for f in fs if not failed(f)]
+    def _excerpt(long_: FileFeatures, shorts: list[FileFeatures]) -> KeeperSuggestion:
+        """The long file is one known scene: every shorter file is an excerpt of it and goes, unless the best one is
+        clearly better (twice the detail under keep_longer, the plain rules under keep_both); then nothing goes."""
+        pool = [f for f in shorts if not failed(f)]
+        if pool:
+            best = fold(pool)
+            if longer_copy == "keep_longer":
+                better_short = _detail(best)[0] >= LONGER_DETAIL_RATIO * _detail(long_)[0]
+            else:
+                better_short = better(best, long_, **kw)[0] == "a"
+            if better_short:
+                return result([long_, *shorts], "The shorter file is an excerpt of a single scene but better "
+                                                "quality, so every file is kept.", ["excerpt"])
+        if len(shorts) > 1:
+            reason = ("The shorter files are excerpts of a single scene: they merge into the longer scene and are "
+                      "deleted.")
+        else:
+            reason = "The shorter file is an excerpt of a single scene: it merges into the longer scene and is deleted."
+        return result([long_], reason, ["excerpt"])
+
+    healthy =[f for f in fs if not failed(f)]
     if not healthy:
         return KeeperSuggestion([f.key for f in fs], [], "No file passed its health check, so nothing is deleted.",
                                 ["held_unhealthy"], held=True)
@@ -337,6 +378,8 @@ def suggest(
         long_, short = by_length[-1], by_length[-2]
         if failed(long_):
             return result(fs, "The longer file failed its health check, so every file is kept.", [])
+        if long_.duration >= SPLIT_FIRST_RATIO * short.duration and long_.key in single_scene:
+            return _excerpt(long_, [f for f in fs if f is not long_])
         if long_.duration >= SPLIT_FIRST_RATIO * short.duration:
             return result(fs, "Split the longer file first: it probably holds several scenes. "
                               "Every file is kept until then.", ["split_first"])

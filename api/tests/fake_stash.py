@@ -117,7 +117,8 @@ class FakeStash:
             "tags": [{"id": t} for t in s["tag_ids"]],
             "play_count": s["play_count"], "o_counter": s["o_counter"],
             "stash_ids": s["stash_ids"],
-            "groups": [{"group": {"id": g["group_id"]}, "scene_index": g.get("scene_index")}
+            "groups": [{"group": {"id": g["group_id"], "name": self.groups.get(g["group_id"], "")},
+                        "scene_index": g.get("scene_index")}
                        for g in s["groups"]],
             "galleries": [{"id": g} for g in s["gallery_ids"]],
             "files": [self.files[f] for f in s["file_ids"]],

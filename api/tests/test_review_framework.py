@@ -137,7 +137,7 @@ async def test_fake_new_review_fields(stash):
     sid = stash.add_scene(fid)
     await stash.update_scene(sid, groups=[{"group_id": "7", "scene_index": 2}], gallery_ids=["5"])
     scene = await stash.get_scene_for_review(sid)
-    assert scene["groups"] == [{"group": {"id": "7"}, "scene_index": 2}]
+    assert scene["groups"] == [{"group": {"id": "7", "name": ""}, "scene_index": 2}]
     assert scene["galleries"] == [{"id": "5"}]
     assert scene["files"][0]["frame_rate"] == 30.0
     assert (scene["play_count"], scene["o_counter"], scene["stash_ids"]) == (0, 0, [])
