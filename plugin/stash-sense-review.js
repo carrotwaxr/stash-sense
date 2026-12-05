@@ -155,6 +155,7 @@
     upscale_pair: 'upscale + original',
     held_unhealthy: 'held: no healthy file',
     tie: 'practically equal',
+    excerpt: 'excerpt of a longer scene',
   };
 
   function fmtMbps(bitRate) {
