@@ -2,7 +2,7 @@
   name: Stash Sense
   metadata:
     description: ML-powered performer identification and library curation for Stash
-  version: 0.1.3-beta.17-085f0f2
-  date: 2026-12-05 04:19:36
+  version: 0.1.3-beta.18-068e9b2
+  date: 2026-12-05 17:23:10
   path: stash-sense.zip
-  sha256: 6201cb078dbe8af5198c4354e2e9203348d8a228cb6ab1bda759d07feab9eaab
+  sha256: d7a0b0c3053423ffc315d3da2b1da78d62907e81d4884a5d32a327d83e9c30bc
