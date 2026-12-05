@@ -89,12 +89,19 @@ def _nothing_to_change(item, suggestion: dict) -> Optional[str]:
     """Why a card for this item would change nothing, or None. Such items get no card: on 2026-12-04, 930 of
     1,078 duplicate cards were an original and its AI upscale in one scene, and 257 of 351 contained cards
     waited on a split (splits run before dedupe; after the split the next run pairs the scenes as duplicates)."""
-    if suggestion["delete"] or suggestion["held"]:
+    if suggestion["delete"]:
+        return None
+    if item.cls == "contained" and "split_first" in (suggestion.get("flags") or []):
+        return "nothing to change until the longer file is split"
+    if item.cls == "contained":
+        # a contained card merges only when it deletes the short file (review.duplicates), so keeping every file is
+        # no change: the short file is better, a health check held the set, or a re-cut has several short copies
+        # (each scene's own second copy gets a one-scene duplicate card). 18 of 39 contained cards on 2026-12-04.
+        return "nothing to change: every file is kept and the scenes stay separate"
+    if suggestion["held"]:
         return None
     if item.cls == "duplicate" and len(item.scene_ids) == 1:
         return "nothing to change: the scene keeps every file"
-    if item.cls == "contained" and "split_first" in (suggestion.get("flags") or []):
-        return "nothing to change until the longer file is split"
     return None
 
 

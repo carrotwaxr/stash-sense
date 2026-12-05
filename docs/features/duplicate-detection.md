@@ -158,7 +158,7 @@ If a scene changed after the card loaded, accept is refused and the card reloads
 Quality decides, and the workflow is always merge first (to collect the metadata), then delete the lower-quality file. The longer file is never deleted.
 
 - **The longer file holds several scenes** (it is at least 1.5 times as long as the shorter file). No card is made yet, since there is nothing to change: a scene must not merge into an unsplit multi-scene file. [Split detection](split-detection.md) runs first. Once the longer file is split, the next run pairs the split-out scene with the shorter one as a plain duplicate. This holds however many files each scene has, such as a short scene with an original and its upscale.
-- **A re-cut where the shorter file is strictly better.** Both files stay and the scenes stay separate.
+- **A re-cut where the shorter file is strictly better.** Both files stay and the scenes stay separate, so no card is made. The same goes for a set a health check holds back, and for a re-cut with several short copies, whose extra copy gets its own card within its scene.
 - **A re-cut at equal quality, or where the longer cut is better.** At equal quality the longer, more complete cut is kept. The shorter scene merges into the longer cut's scene, whatever history either has: the longer scene's values win, empty fields are filled from the shorter scene, and performers, tags, URLs, groups and galleries are unioned. Then the shorter file is deleted.
 
 If you pick another option on the card, it is honored: choosing to keep only the longer file deletes the shorter file and merges its scene into the longer one. Contained cards are never in the batch accept.

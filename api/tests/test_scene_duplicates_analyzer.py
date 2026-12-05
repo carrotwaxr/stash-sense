@@ -533,7 +533,10 @@ def test_nothing_to_change():
     assert _nothing_to_change(NS(cls="duplicate", scene_ids=["1"]), {**idle, "held": True}) is None
     split = {**idle, "flags": ["split_first"]}
     assert "split" in _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), split)
-    assert _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), idle) is None
+    # a contained card that deletes nothing merges nothing either
+    assert "stay separate" in _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), idle)
+    assert _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), {**idle, "held": True})
+    assert _nothing_to_change(NS(cls="contained", scene_ids=["1", "2"]), {**idle, "delete": ["b"]}) is None
     assert _nothing_to_change(NS(cls="mislabel", scene_ids=["1", "2"]), split) is None
 
 
