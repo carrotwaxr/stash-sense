@@ -256,9 +256,11 @@ class SceneDuplicatesReviewType(ReviewType):
         held_back = as_cls != cls
         kind = "contained" if as_cls == "contained" else "duplicate"
         single = keeper.single_scene_keys((f.feat, by_scene[f.scene_id]) for f in files)
+        cuts = keeper.split_cut_keys((f.feat, by_scene[f.scene_id]) for f in files)
         sug = keeper.suggest([f.feat for f in files], kind=kind, health=health,
                              disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale,
-                             longer_copy=settings.longer_copy_policy, single_scene=single)
+                             longer_copy=settings.longer_copy_policy, single_scene=single,
+                             split_cuts=cuts)
         keep_all = as_cls in KEEP_ALL or sug.held
         long_file = max(files, key=lambda f: (f.feat.duration, f.key)) if as_cls == "contained" else None
 
