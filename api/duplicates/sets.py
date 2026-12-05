@@ -23,7 +23,11 @@ class Item:
     pairs: list[dict]
 
     def to_details(self) -> dict:
-        return {"cls": self.cls, "scene_ids": list(self.scene_ids), "pairs": list(self.pairs)}
+        details = {"cls": self.cls, "scene_ids": list(self.scene_ids), "pairs": list(self.pairs)}
+        review_of = next((p["review_of"] for p in self.pairs if p.get("review_of")), None)
+        if self.cls == "review" and review_of:
+            details["review_of"] = review_of     # what the frame check held back; review.duplicates plans like it
+        return details
 
 
 def _num(scene_id: str):
@@ -49,18 +53,23 @@ def _moment(ev: PairEvidence) -> dict:
     return {"t_a": t_a, "t_b": t_b}
 
 
-def _pair(cand: Candidate, ev: PairEvidence, cls: str) -> dict:
-    return {
+def _pair(cand: Candidate, ev: PairEvidence, cls: str, review_of: str | None = None) -> dict:
+    pair = {
         "scene_a": cand.scene_a, "scene_b": cand.scene_b,
         "file_a": cand.file_a, "file_b": cand.file_b,
         "sources": sorted(cand.sources), "cls": cls,
         "evidence": ev.to_dict(), "moment": _moment(ev),
     }
+    if review_of:     # only when set, so the details of every other pair stay as they were
+        pair["review_of"] = review_of
+    return pair
 
 
-def build_items(verified: list[tuple[Candidate, PairEvidence, str]],
+def build_items(verified: list[tuple],
                 previous_keys: dict[str, set[str]] | None = None) -> tuple[list[Item], list[str]]:
-    """Items from verified (candidate, evidence, class) triples, and the old duplicate keys they replace."""
+    """Items from verified (candidate, evidence, class) triples, and the old duplicate keys they replace.
+
+    A review pair may carry a fourth element: the class the frame check held back (``review_of``)."""
     parent: dict[str, str] = {}
 
     def find(x: str) -> str:
@@ -72,13 +81,14 @@ def build_items(verified: list[tuple[Candidate, PairEvidence, str]],
 
     items: list[Item] = []
     dup_pairs: list[dict] = []
-    for cand, ev, cls in verified:
+    for cand, ev, cls, *rest in verified:
         if cls == "duplicate":
             parent[find(cand.scene_a)] = find(cand.scene_b)
             dup_pairs.append(_pair(cand, ev, cls))
         elif cls in PAIR_CLASSES and cand.scene_a != cand.scene_b:
             lo, hi = sorted([cand.scene_a, cand.scene_b], key=_num)
-            items.append(Item(f"{cls}:{lo}-{hi}", cls, [lo, hi], [_pair(cand, ev, cls)]))
+            review_of = rest[0] if rest and cls == "review" else None
+            items.append(Item(f"{cls}:{lo}-{hi}", cls, [lo, hi], [_pair(cand, ev, cls, review_of)]))
 
     groups: dict[str, set[str]] = {}
     for scene in list(parent):

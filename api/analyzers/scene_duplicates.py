@@ -225,7 +225,8 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         score = sprites.sprite_score(sig_a, sig_b, skip_a, skip_b)
         return (score["d85"], score["d80"]) if score else None
 
-    async def _verify(self, cand: Candidate) -> Optional[tuple[PairEvidence, str]]:
+    async def _verify(self, cand: Candidate) -> Optional[tuple[PairEvidence, str, Optional[str]]]:
+        """(evidence, class, review_of): review_of is the class a grey frame check turned into ``review``."""
         sa, sb = await self._scene(cand.scene_a), await self._scene(cand.scene_b)
         if not sa or not sb:
             return None
@@ -248,6 +249,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         if cand.scene_a != cand.scene_b and not audio_settles and not keyframes_settle:
             ev.sprite = await self._sprite(cand, sa, sb)
         cls = pair_class(ev, sa, sb)
+        review_of = None
         # one soundtrack can run under different footage, so a class that would merge or relabel is checked on the
         # picture itself unless the keyframes or sprites already show it is the same
         sprite_settles = bool(ev.sprite) and (ev.sprite[0] >= SPRITE_STRONG[0] or ev.sprite[1] >= SPRITE_STRONG[1])
@@ -260,8 +262,10 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
                 checked = pair_class(ev, sa, sb)
                 if checked != cls:
                     self.stats["frame_vetoes" if checked == "different" else "frame_reviews"] += 1
+                    if checked == "review":
+                        review_of = cls     # the card offers that class's choices, changing nothing by default
                 cls = checked
-        return ev, cls
+        return ev, cls, review_of
 
     @staticmethod
     def _alignment(cand: Candidate, ev: PairEvidence, fa: _File, fb: _File) -> Optional[tuple[list, float]]:
@@ -348,6 +352,8 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
             return None
 
         kind = "contained" if item.cls == "contained" else "duplicate"
+        by_id = {str(s["id"]): s for s in scenes}
+        single = keeper.single_scene_keys((feat, by_id[f.scene_id]) for f, feat in files)
         codecs = set(excl.settings.disfavored_video_codecs)
         containers = set(excl.settings.disfavored_containers)
         status: dict[str, str] = {}
@@ -359,7 +365,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         while True:
             sug = keeper.suggest([feat for _, feat in files], kind=kind, health=status,
                                  disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale,
-                                 longer_copy=excl.settings.longer_copy_policy)
+                                 longer_copy=excl.settings.longer_copy_policy, single_scene=single)
             todo = [(f, feat) for f, feat in files
                     if feat.key in sug.keep and feat.key not in status and feat.key not in attempted]
             if not todo or self.is_stop_requested():
@@ -400,7 +406,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
             if studio:
                 self._studio_scenes.setdefault(str(studio), []).append(sid)
 
-        verified: list[tuple[Candidate, PairEvidence, str]] = []
+        verified: list[tuple[Candidate, PairEvidence, str, Optional[str]]] = []
         for i, cand in enumerate(candidates, 1):
             if self.is_stop_requested():
                 break
@@ -408,7 +414,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
             if out and out[1] == "unverified":
                 stats["unverified"] += 1
             elif out and out[1] != "different":
-                verified.append((cand, out[0], out[1]))
+                verified.append((cand, *out))
             self.update_progress(i, stats["created"])
 
         pending = {r.target_id: r for r in self.rec_db.get_recommendations(

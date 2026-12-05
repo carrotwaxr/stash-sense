@@ -598,6 +598,7 @@ async def test_matching_frames_keep_the_card(stash, db, world, frame_check):
     assert rec.details["cls"] == "duplicate"
     assert rec.details["pairs"][0]["evidence"]["frame_dist"] == [1, 6, 1, 1]
     assert analyzer.stats["frame_checks"] == 1 and analyzer.stats["frame_vetoes"] == 0
+    assert "review_of" not in rec.details and "review_of" not in rec.details["pairs"][0]
 
 
 async def test_frame_check_is_skipped_when_keyframes_confirm(stash, db, world, frame_check):
@@ -635,3 +636,26 @@ async def test_frame_check_uses_the_index_alignment(stash, db, world, frame_chec
     assert frame_check["calls"][0][2:] == ([2.0, 590.0], 10.0)
     [rec] = recs(db)
     assert rec.details["cls"] == "review" and analyzer.stats["frame_reviews"] == 1
+    assert rec.details["review_of"] == "duplicate"
+
+
+async def test_grey_frames_on_a_contained_pair_make_a_review_card_that_remembers_it(stash, db, world, frame_check):
+    """Card 124869: a clip inside a longer scene, the frames only somewhat alike (median 14)."""
+    fa = stash.add_file("/lib/a.mp4", 1001, oshash="h-a", duration=310.0)
+    fb = stash.add_file("/lib/b.mp4", 1001, oshash="h-b", duration=2886.0)
+    stash.add_scene(fa, title="clip")
+    stash.add_scene(fb, title="scene", stash_ids=list(SHARED))
+    world.print("a", 1)
+    world.print("b", 2)
+    store = ContentFpStore(world.path)
+    try:
+        ida, idb = store.upsert_file("h-a", 1001), store.upsert_file("h-b", 1001)
+        store.put_overlaps(AUDIO_ALGO_VERSION, [(ida, idb, 5.0, 306.0, 790.0, 1091.0, 0.05)])
+    finally:
+        store.close()
+    frame_check["dist"] = [20, 9, 16, 12]
+    analyzer, _ = await run(stash, db)
+    [rec] = recs(db)
+    assert rec.details["cls"] == "review" and rec.details["review_of"] == "contained"
+    assert rec.details["pairs"][0]["review_of"] == "contained"
+    assert analyzer.stats["frame_reviews"] == 1

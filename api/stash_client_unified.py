@@ -582,7 +582,7 @@ class StashClientUnified:
         play_count
         o_counter
         stash_ids { endpoint stash_id }
-        groups { group { id } scene_index }
+        groups { group { id name } scene_index }
         galleries { id }
         files {
           id

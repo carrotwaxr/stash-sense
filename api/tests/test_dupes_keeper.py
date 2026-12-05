@@ -1,16 +1,19 @@
 """Pairwise keeper rules (#130): one test per rule, each checks the winner and that the reason names the rule."""
 
+import dataclasses
 import itertools
 import re
 
 from duplicates.keeper import (
     DEFAULT_UPSCALE_PATTERNS,
+    EXCERPT_MAX_LONG_S,
     LONGER_DETAIL_RATIO,
     FileFeatures,
     UpscaleRules,
     better,
     effective_detail,
     is_upscale,
+    single_scene_keys,
     split_patterns,
     suggest,
 )
@@ -323,6 +326,80 @@ def test_contained_split_first():
     # exactly 1.5x splits first
     s = suggest([mk("short", duration=800.0), mk("long", duration=1200.0)], kind="contained")
     assert s.flags == ["split_first"]
+
+
+# ---------------- an excerpt of a known single scene ----------------
+
+# card 124869 (2026-12-05): a 310 s XVIDEOS clip of a 2886 s Public Disgrace scene that StashDB lists as one scene
+CLIP = mk("clip", width=1280, height=720, bit_rate=1_310_000, fps=29.97, duration=310.0, size=50_000_000)
+SCENE = mk("072dd24fa305753c", width=960, height=540, bit_rate=1_527_470, fps=29.97, duration=2886.38,
+           size=551_107_404)
+STASHDB = [{"endpoint": "https://stashdb.org/graphql", "stash_id": "dc85e39c-b522-4cc0-94ed-19164a1f9d79"}]
+
+
+def test_single_scene_keys():
+    assert single_scene_keys([(SCENE, {"stash_ids": STASHDB}), (CLIP, {"stash_ids": []})]) == {SCENE.key}
+    # no stash-box ID, an empty one, or a file longer than a scene can be: not known as one scene
+    assert single_scene_keys([(SCENE, {}), (CLIP, {"stash_ids": [{"endpoint": "e", "stash_id": ""}]})]) == set()
+    assert single_scene_keys([(mk("movie", duration=EXCERPT_MAX_LONG_S + 1), {"stash_ids": STASHDB})]) == set()
+    assert single_scene_keys([(mk("movie", duration=EXCERPT_MAX_LONG_S), {"stash_ids": STASHDB})]) == {"movie"}
+
+
+def test_excerpt_of_a_single_scene_is_deleted_under_both_policies():
+    ratio = effective_detail(CLIP)[0] / effective_detail(SCENE)[0]
+    assert 1.0 < ratio < 1.1      # about 1.05: the clip is not clearly better
+    for policy in ("keep_longer", "keep_both"):
+        s = suggest([CLIP, SCENE], kind="contained", single_scene=frozenset({SCENE.key}), longer_copy=policy)
+        assert s.keep == [SCENE.key] and s.delete == ["clip"], policy
+        assert s.flags == ["excerpt"] and not s.held
+        assert "excerpt of a single scene" in s.reason
+    # without the single-scene information it is today's split first
+    s = suggest([CLIP, SCENE], kind="contained")
+    assert s.flags == ["split_first"] and s.delete == []
+
+
+def test_a_clearly_better_excerpt_keeps_every_file():
+    sharp = mk("clip", width=1920, height=1080, bit_rate=8_000_000, duration=310.0)
+    for policy in ("keep_longer", "keep_both"):
+        s = suggest([sharp, SCENE], kind="contained", single_scene=frozenset({SCENE.key}), longer_copy=policy)
+        assert set(s.keep) == {"clip", SCENE.key} and s.delete == [] and s.flags == ["excerpt"], policy
+    # keep_longer wants twice the detail; keep_both only the plain rules
+    a_bit = mk("clip", width=1280, height=720, bit_rate=2_000_000, fps=29.97, duration=310.0)
+    assert effective_detail(a_bit)[0] < LONGER_DETAIL_RATIO * effective_detail(SCENE)[0]
+    s = suggest([a_bit, SCENE], kind="contained", single_scene=frozenset({SCENE.key}), longer_copy="keep_longer")
+    assert s.keep == [SCENE.key] and s.delete == ["clip"]
+    s = suggest([a_bit, SCENE], kind="contained", single_scene=frozenset({SCENE.key}), longer_copy="keep_both")
+    assert set(s.keep) == {"clip", SCENE.key} and s.delete == []
+
+
+def test_a_long_file_not_known_as_one_scene_still_splits_first():
+    # no stash-box ID: the single-scene set does not name the long file
+    s = suggest([CLIP, SCENE], kind="contained", single_scene=frozenset({"clip"}), longer_copy="keep_longer")
+    assert s.flags == ["split_first"] and s.delete == []
+    # over EXCERPT_MAX_LONG_S with an ID: StashDB sometimes lists a whole movie as one scene
+    movie = dataclasses.replace(SCENE, duration=EXCERPT_MAX_LONG_S + 60)
+    keys = single_scene_keys([(movie, {"stash_ids": STASHDB})])
+    s = suggest([CLIP, movie], kind="contained", single_scene=keys, longer_copy="keep_longer")
+    assert s.flags == ["split_first"] and s.delete == []
+
+
+def test_several_excerpt_files_are_all_deleted():
+    up = dataclasses.replace(CLIP, key="clip_up", codec="av1", width=2560, height=1440, bit_rate=800_000,
+                             upscale_name=True)
+    for policy in ("keep_longer", "keep_both"):
+        s = suggest([CLIP, up, SCENE], kind="contained", single_scene=frozenset({SCENE.key}), longer_copy=policy)
+        assert s.keep == [SCENE.key] and sorted(s.delete) == ["clip", "clip_up"] and s.flags == ["excerpt"]
+        assert "excerpts" in s.reason
+    # an unhealthy excerpt is deleted too
+    s = suggest([CLIP, up, SCENE], kind="contained", single_scene=frozenset({SCENE.key}),
+                health={"clip": "suspect"}, longer_copy="keep_longer")
+    assert s.keep == [SCENE.key] and sorted(s.delete) == ["clip", "clip_up"]
+
+
+def test_an_unhealthy_single_scene_keeps_every_file():
+    s = suggest([CLIP, SCENE], kind="contained", single_scene=frozenset({SCENE.key}),
+                health={SCENE.key: "suspect"}, longer_copy="keep_longer")
+    assert set(s.keep) == {"clip", SCENE.key} and s.delete == [] and "excerpt" not in s.flags
 
 
 def test_suggestion_is_order_independent():

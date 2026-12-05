@@ -17,7 +17,11 @@ Per class:
   scene; when nothing is deleted (split the longer file first, or both kept) the scenes stay separate
 - mislabel: merge into the scene the user says has the right metadata; nothing is unioned
 - language_variant: merge, keep every file
-- partial, review: nothing changes; accept only resolves
+- partial, review: nothing changes; accept only resolves. A review card whose details name ``review_of`` duplicate or
+  contained (the frame check held that class back) offers that class's choices: by default every file is kept and
+  nothing merges, and a picked keeper is planned as that class would plan it
+
+A merge carries a source's stash-curator groups (``[curator] ...``) only when a file of that source is kept.
 """
 
 from __future__ import annotations
@@ -49,6 +53,8 @@ logger = logging.getLogger(__name__)
 TYPE_ID = "scene_duplicates"
 KEEP_ALL = frozenset({"language_variant", "partial", "review"})
 NO_MERGE = frozenset({"partial", "review"})
+REVIEW_ACTS_AS = frozenset({"duplicate", "contained"})   # a review card's review_of that keeps its class's choices
+CURATOR_GROUP_PREFIX = "[curator]"   # stash-curator work-queue groups
 SCALAR_FIELDS = ("title", "details", "date", "code", "director", "studio_id", "rating100")
 LIST_FIELDS = ("urls", "performer_ids", "tag_ids", "gallery_ids")
 SAME_ENCODE_DURATION_S = 1.0
@@ -131,8 +137,18 @@ def _rank(scene: dict) -> tuple:
     return tuple(-int(x) for x in _history(scene))
 
 
-def _merge_values(dest: dict, sources: list[dict]) -> dict:
-    """Destination's values, empty scalars filled and lists unioned from sources (in history order)."""
+def _curator_groups(scene: dict) -> set[str]:
+    """Ids of the scene's stash-curator work-queue groups. A snapshot without group names has none."""
+    return {str(g["group"]["id"]) for g in scene.get("groups") or []
+            if str((g.get("group") or {}).get("name") or "").startswith(CURATOR_GROUP_PREFIX)}
+
+
+def _merge_values(dest: dict, sources: list[dict], carried: set[str]) -> dict:
+    """Destination's values, empty scalars filled and lists unioned from sources (in history order).
+
+    A source's stash-curator groups describe its own file, so they come along only when the source is in
+    ``carried`` (a file of it is kept); its other groups always do. 36 of 134 merges on production moved such
+    labels onto scenes they did not describe."""
     current = scene_field_values(dest)
     merged = {k: (list(v) if isinstance(v, list) else v) for k, v in current.items()}
     src_values = [scene_field_values(s) for s in sources]
@@ -143,9 +159,10 @@ def _merge_values(dest: dict, sources: list[dict]) -> dict:
         for sv in src_values:
             merged[k].extend(v for v in sv[k] if v not in merged[k])
     seen = {g["group_id"] for g in merged["groups"]}
-    for sv in src_values:
+    for s, sv in zip(sources, src_values):
+        dropped = set() if str(s["id"]) in carried else _curator_groups(s)
         for g in sv["groups"]:
-            if g["group_id"] not in seen:
+            if g["group_id"] not in seen and str(g["group_id"]) not in dropped:
                 seen.add(g["group_id"])
                 merged["groups"].append(g)
     merged["organized"] = current["organized"] or any(sv["organized"] for sv in src_values)
@@ -232,37 +249,46 @@ class SceneDuplicatesReviewType(ReviewType):
         status = await asyncio.to_thread(_read_health, [c for c in content.values() if c[0]])
         health = {k: status[c] for k, c in content.items() if c in status}
 
-        # 3. the suggestion
-        kind = "contained" if cls == "contained" else "duplicate"
+        # 3. the suggestion. A review card the frame check made from a duplicate or contained pair plans like that
+        # class, but by default keeps every file and merges nothing ("keep" is "": every file)
+        review_of = details.get("review_of") if cls == "review" else None
+        as_cls = review_of if review_of in REVIEW_ACTS_AS else cls
+        held_back = as_cls != cls
+        kind = "contained" if as_cls == "contained" else "duplicate"
+        single = keeper.single_scene_keys((f.feat, by_scene[f.scene_id]) for f in files)
         sug = keeper.suggest([f.feat for f in files], kind=kind, health=health,
                              disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale,
-                             longer_copy=settings.longer_copy_policy)
-        keep_all = cls in KEEP_ALL or sug.held
-        long_file = max(files, key=lambda f: (f.feat.duration, f.key)) if cls == "contained" else None
+                             longer_copy=settings.longer_copy_policy, single_scene=single)
+        keep_all = as_cls in KEEP_ALL or sug.held
+        long_file = max(files, key=lambda f: (f.feat.duration, f.key)) if as_cls == "contained" else None
 
         def destination_for(main: _File) -> str:
             """Most history first, then the scene holding the main keeper, then the lowest id."""
             return str(min(scenes, key=lambda s: (_rank(s), str(s["id"]) != main.scene_id, _num(s["id"])))["id"])
 
-        default = {"keep": sug.keep[0], "keep_extra": sug.keep[1] if len(sug.keep) > 1 else ""}
+        if held_back:
+            default = {"keep": "", "keep_extra": ""}
+        else:
+            default = {"keep": sug.keep[0], "keep_extra": sug.keep[1] if len(sug.keep) > 1 else ""}
         if cls == "mislabel":
             default["metadata_from"] = destination_for(by_key[sug.keep[0]])
 
         # 4. the chosen option, resolved to current files
         option = option or {}
         chosen = {k: str(option[k]) if option.get(k) is not None else default[k] for k in default}
-        if chosen["keep"] not in by_key:
+        every_file = held_back and not chosen["keep"]
+        if chosen["keep"] not in by_key and not every_file:
             raise InvalidOption(f"File {chosen['keep']!r} is not in this duplicate set")
         if chosen["keep_extra"] and chosen["keep_extra"] not in by_key:
             raise InvalidOption(f"File {chosen['keep_extra']!r} is not in this duplicate set")
-        if chosen["keep_extra"] == chosen["keep"]:
+        if chosen["keep_extra"] and chosen["keep_extra"] == chosen["keep"]:
             raise InvalidOption("The second file to keep must differ from the first")
         if cls == "mislabel" and chosen["metadata_from"] not in by_scene:
             raise InvalidOption(f"Scene {chosen['metadata_from']} is not in this duplicate set")
 
-        main = by_key[chosen["keep"]]
+        main = by_key[sug.keep[0] if every_file else chosen["keep"]]
         kept_keys = {chosen["keep"]} | ({chosen["keep_extra"]} if chosen["keep_extra"] else set())
-        if keep_all:
+        if keep_all or every_file:
             kept_keys = set(by_key)
         if long_file is not None:
             kept_keys.add(long_file.key)
@@ -274,10 +300,10 @@ class SceneDuplicatesReviewType(ReviewType):
         plan.delete_files = [FileRef.from_stash(f.scene_id, f.stash) for f in doomed]
 
         # 5-6. destination and merge
-        merge = len(scenes) > 1 and cls not in NO_MERGE
+        merge = len(scenes) > 1 and as_cls not in NO_MERGE and not every_file
         if cls == "mislabel":
             dest_id = chosen["metadata_from"]
-        elif cls == "contained":
+        elif as_cls == "contained":
             # merge first, then delete the lower quality file: the scene of the longer cut stays; with nothing
             # deleted (split the long file first, or both kept) the scenes stay separate
             dest_id = long_file.scene_id
@@ -287,7 +313,8 @@ class SceneDuplicatesReviewType(ReviewType):
         dest = by_scene[dest_id]
         if merge:
             sources = sorted((s for s in scenes if str(s["id"]) != dest_id), key=lambda s: (_rank(s), _num(s["id"])))
-            values = {} if cls == "mislabel" else _merge_values(dest, sources)
+            carried = {f.scene_id for f in kept}     # sources whose files move into the destination
+            values = {} if cls == "mislabel" else _merge_values(dest, sources, carried)
             plan.merge = SceneMerge(dest_id, [str(s["id"]) for s in sources], values, sources)
 
         # 7. primary file
@@ -317,6 +344,9 @@ class SceneDuplicatesReviewType(ReviewType):
             reason = "The same scene in another language: merges the scenes and keeps every file."
         elif cls == "partial":
             reason = "The scenes only partly overlap, so both stay as they are."
+        elif held_back:
+            reason = ("The frames are only somewhat alike, so nothing changes unless you pick a file to keep. "
+                      f"Read as {as_cls}: {sug.reason}")
         elif cls == "review":
             reason = "The evidence is unclear, so nothing changes; look at the pair before acting on it."
         else:
@@ -349,6 +379,7 @@ class SceneDuplicatesReviewType(ReviewType):
             ],
             "pairs": pairs,
             "cls": cls,
+            **({"review_of": review_of} if review_of else {}),
             "keeper_reason": reason,
             "flags": list(sug.flags),
             "stills": [{"scene_id": f.scene_id, "file_id": f.file_id, "t": still_t(f)} for f in files],
@@ -372,9 +403,10 @@ class SceneDuplicatesReviewType(ReviewType):
                     f"{_size_text(int(st.get('size') or 0))} · {base}")
 
         choices: list[dict] = []
-        if cls not in NO_MERGE:
+        if as_cls not in NO_MERGE:
             values = [{"value": f.key, "label": file_label(f)} for f in files]
-            choices.append({"field": "keep", "label": "File to keep", "kind": "pick", "values": values})
+            every = [{"value": "", "label": "every file: change nothing"}] if held_back else []
+            choices.append({"field": "keep", "label": "File to keep", "kind": "pick", "values": [*every, *values]})
             choices.append({"field": "keep_extra", "label": "Also keep", "kind": "pick",
                             "values": [{"value": "", "label": "none"}, *values]})
         if cls == "mislabel":
