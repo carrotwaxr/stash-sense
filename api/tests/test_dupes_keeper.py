@@ -7,6 +7,7 @@ import re
 from duplicates.keeper import (
     DEFAULT_UPSCALE_PATTERNS,
     EXCERPT_MAX_LONG_S,
+    SPLIT_CUT_GROUP,
     LONGER_DETAIL_RATIO,
     FileFeatures,
     UpscaleRules,
@@ -14,6 +15,7 @@ from duplicates.keeper import (
     effective_detail,
     is_upscale,
     single_scene_keys,
+    split_cut_keys,
     split_patterns,
     suggest,
 )
@@ -381,6 +383,32 @@ def test_a_long_file_not_known_as_one_scene_still_splits_first():
     keys = single_scene_keys([(movie, {"stash_ids": STASHDB})])
     s = suggest([CLIP, movie], kind="contained", single_scene=keys, longer_copy="keep_longer")
     assert s.flags == ["split_first"] and s.delete == []
+
+
+def test_a_movie_listed_as_one_scene_is_not_a_single_scene():
+    # job 532 (2026-12-05): real scenes ran up to 3417 s (124678, True Anal Stories #10); movies StashDB lists as one
+    # scene ran from 3700 s (124554) to 5370 s (124626), and 4988 s Mother-Son Secrets 2 (117545) would have swallowed
+    # its own scene "Jodi is Stuck in the Tub Drain!"
+    assert EXCERPT_MAX_LONG_S < 3700
+    assert single_scene_keys([(mk("scene", duration=3417.0), {"stash_ids": STASHDB})]) == {"scene"}
+    for movie_s in (3700.0, 4988.0, 5370.0):
+        assert single_scene_keys([(mk("movie", duration=movie_s), {"stash_ids": STASHDB})]) == set()
+
+
+def test_a_split_cut_is_never_an_excerpt():
+    # cards 124626 and 124682 (2026-12-05): the shorter scene sat in the curator's split group
+    cut_scene = {"groups": [{"group": {"id": "7", "name": SPLIT_CUT_GROUP}, "scene_index": 2}]}
+    other = {"groups": [{"group": {"id": "8", "name": "[curator] Wrong StashDB Match"}}]}
+    assert split_cut_keys([(CLIP, cut_scene), (SCENE, {"stash_ids": STASHDB})]) == {"clip"}
+    assert split_cut_keys([(CLIP, other), (SCENE, {})]) == set()
+    s = suggest([CLIP, SCENE], kind="contained", single_scene=frozenset({SCENE.key}), split_cuts=frozenset({"clip"}),
+                longer_copy="keep_longer")
+    assert s.flags == ["split_first"] and s.delete == []
+    # one split cut among several shorter files blocks the whole excerpt
+    up = dataclasses.replace(CLIP, key="clip_up", upscale_name=True)
+    s = suggest([CLIP, up, SCENE], kind="contained", single_scene=frozenset({SCENE.key}),
+                split_cuts=frozenset({"clip_up"}), longer_copy="keep_longer")
+    assert s.delete == [] and "excerpt" not in s.flags
 
 
 def test_several_excerpt_files_are_all_deleted():

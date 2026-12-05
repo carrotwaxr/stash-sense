@@ -354,6 +354,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         kind = "contained" if item.cls == "contained" else "duplicate"
         by_id = {str(s["id"]): s for s in scenes}
         single = keeper.single_scene_keys((feat, by_id[f.scene_id]) for f, feat in files)
+        cuts = keeper.split_cut_keys((feat, by_id[f.scene_id]) for f, feat in files)
         codecs = set(excl.settings.disfavored_video_codecs)
         containers = set(excl.settings.disfavored_containers)
         status: dict[str, str] = {}
@@ -365,7 +366,8 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
         while True:
             sug = keeper.suggest([feat for _, feat in files], kind=kind, health=status,
                                  disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale,
-                                 longer_copy=excl.settings.longer_copy_policy, single_scene=single)
+                                 longer_copy=excl.settings.longer_copy_policy, single_scene=single,
+                                 split_cuts=cuts)
             todo = [(f, feat) for f, feat in files
                     if feat.key in sug.keep and feat.key not in status and feat.key not in attempted]
             if not todo or self.is_stop_requested():

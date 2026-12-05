@@ -470,6 +470,13 @@ async def test_contained_excerpt_of_a_single_scene_merges_and_deletes(svc, stash
     p = await RT.preview(rec_for(db, "contained", [s3, s4]), None, stash)
     assert p.evidence["flags"] == ["split_first"] and p.plan.delete_files == []
 
+    # a shorter scene the curator split out is never an excerpt (cards 124626, 124682)
+    cuts = stash.add_group("[curator] Split Cuts")
+    s5, s6, *_ = pair(stash, a={"oshash": "l3", "duration": 2886.0}, b={"oshash": "s3", "duration": 310.0},
+                      sa={"stash_ids": STASHDB}, sb={"groups": [{"group_id": cuts, "scene_index": 2}]})
+    p = await RT.preview(rec_for(db, "contained", [s5, s6]), None, stash)
+    assert p.evidence["flags"] == ["split_first"] and p.plan.delete_files == []
+
 
 # ---------------- review cards the frame check made ----------------
 
