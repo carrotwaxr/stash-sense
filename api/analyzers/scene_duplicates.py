@@ -369,7 +369,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
 
         kind = "contained" if item.cls == "contained" else "duplicate"
         by_id = {str(s["id"]): s for s in scenes}
-        single = keeper.single_scene_keys(feat for _, feat in files)
+        single = keeper.single_scene_keys((feat, by_id[f.scene_id]) for f, feat in files)
         cuts = keeper.split_cut_keys((feat, by_id[f.scene_id]) for f, feat in files)
         codecs = set(excl.settings.disfavored_video_codecs)
         containers = set(excl.settings.disfavored_containers)

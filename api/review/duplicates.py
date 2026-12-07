@@ -273,7 +273,7 @@ class SceneDuplicatesReviewType(ReviewType):
         as_cls = review_of if review_of in REVIEW_ACTS_AS else cls
         held_back = as_cls != cls
         kind = "contained" if as_cls == "contained" else "duplicate"
-        single = keeper.single_scene_keys(f.feat for f in files)
+        single = keeper.single_scene_keys((f.feat, by_scene[f.scene_id]) for f in files)
         cuts = keeper.split_cut_keys((f.feat, by_scene[f.scene_id]) for f in files)
         sug = keeper.suggest([f.feat for f in files], kind=kind, health=health,
                              disfavored_codecs=codecs, disfavored_containers=containers, upscale=upscale,
