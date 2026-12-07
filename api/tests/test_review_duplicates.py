@@ -397,8 +397,8 @@ async def test_contained_keeps_long_file(stash, db):
 
 
 async def test_contained_split_first_no_merge(svc, stash, db):
-    # the long file is a 100-minute movie: it holds several scenes, so nothing happens until it is split
-    s1, s2, fa, fb = pair(stash, a={"duration": 6000.0}, b={"duration": 1200.0, "width": 1280, "height": 720},
+    # the long file is 5x the short one: it holds several scenes, so nothing happens until it is split
+    s1, s2, fa, fb = pair(stash, a={"duration": 3000.0}, b={"duration": 600.0, "width": 1280, "height": 720},
                           sb={"play_count": 4})
     rec = rec_for(db, "contained", [s1, s2])
 
@@ -414,7 +414,7 @@ async def test_contained_split_first_no_merge(svc, stash, db):
     assert {s1, s2} <= set(stash.scenes) and {fa, fb} <= set(stash.files)
 
     # the same card whatever the quality
-    s3, s4, *_ = pair(stash, a={"oshash": "l2", "duration": 6000.0}, b={"oshash": "s2", "duration": 1200.0})
+    s3, s4, *_ = pair(stash, a={"oshash": "l2", "duration": 3000.0}, b={"oshash": "s2", "duration": 600.0})
     p = await RT.preview(rec_for(db, "contained", [s3, s4]), None, stash)
     assert "split_first" in p.evidence["flags"] and p.plan.merge is None and p.plan.delete_files == []
 
@@ -484,7 +484,7 @@ STASHDB = [{"endpoint": "https://stashdb.org/graphql", "stash_id": "x"}]
 
 
 async def test_contained_excerpt_of_a_single_scene_merges_and_deletes(svc, stash, db, monkeypatch):
-    """Card 124869: the long file runs under an hour, so it is one scene and the clip is an excerpt, not a split."""
+    """Card 124869: the long file's scene is one StashDB scene, so the clip is an excerpt, not a split to wait for."""
     async def keep_longer(stash, **kw):
         return Exclusion(CurationSettings.from_plugin_config({"longerCopyPolicy": "keep_longer"}), frozenset(), 0.0)
 
@@ -502,15 +502,9 @@ async def test_contained_excerpt_of_a_single_scene_merges_and_deletes(svc, stash
     await accept(svc, rec)
     assert list(stash.scenes) == [s1] and fb not in stash.files and fa in stash.files
 
-    # without a stash-box ID on the long scene too (owner verdicts 2026-12-07: 124879, 124881, 124885)
-    s3, s4, f3, f4 = pair(stash, a={"oshash": "l2", "duration": 1957.0}, b={"oshash": "s2", "duration": 1033.0})
+    # without a stash-box ID on the long scene it waits for the split
+    s3, s4, *_ = pair(stash, a={"oshash": "l2", "duration": 2886.0}, b={"oshash": "s2", "duration": 310.0})
     p = await RT.preview(rec_for(db, "contained", [s3, s4]), None, stash)
-    assert p.evidence["flags"] == ["excerpt"] and [f.file_id for f in p.plan.delete_files] == [f4]
-
-    # a long file over an hour is a full movie, StashDB ID or not: split first (124877, 124883, 124887, 124888)
-    s7, s8, *_ = pair(stash, a={"oshash": "l4", "duration": 4644.0}, b={"oshash": "s4", "duration": 1962.0},
-                      sa={"stash_ids": STASHDB})
-    p = await RT.preview(rec_for(db, "contained", [s7, s8]), None, stash)
     assert p.evidence["flags"] == ["split_first"] and p.plan.delete_files == []
 
     # a shorter scene the curator split out is never an excerpt (cards 124626, 124682)

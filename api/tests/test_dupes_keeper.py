@@ -340,22 +340,11 @@ STASHDB = [{"endpoint": "https://stashdb.org/graphql", "stash_id": "dc85e39c-b52
 
 
 def test_single_scene_keys():
-    # any file up to EXCERPT_MAX_LONG_S is one scene, with or without a stash-box ID
-    assert single_scene_keys([SCENE, CLIP]) == {SCENE.key, CLIP.key}
-    assert single_scene_keys([mk("movie", duration=EXCERPT_MAX_LONG_S + 1)]) == set()
-    assert single_scene_keys([mk("movie", duration=EXCERPT_MAX_LONG_S)]) == {"movie"}
-    assert single_scene_keys([mk("unknown", duration=0.0)]) == set()
-
-
-def test_an_extended_cut_without_a_stash_id_is_an_excerpt():
-    # owner verdicts 2026-12-07: 124879 (1033 s inside a 1957 s cut), 124881 (250 s inside 820 s), 124885: the same
-    # scene, the longer file a longer version of it, none linked to a stash-box; all merge into the longer cut
-    for short_s, long_s in ((1033.0, 1957.0), (250.0, 820.0)):
-        short = mk("short", width=852, height=480, bit_rate=1_200_000, duration=short_s)
-        long_ = mk("long", width=852, height=480, bit_rate=1_200_000, duration=long_s)
-        s = suggest([short, long_], kind="contained", single_scene=single_scene_keys([short, long_]),
-                    longer_copy="keep_longer")
-        assert s.keep == ["long"] and s.delete == ["short"] and s.flags == ["excerpt"]
+    assert single_scene_keys([(SCENE, {"stash_ids": STASHDB}), (CLIP, {"stash_ids": []})]) == {SCENE.key}
+    # no stash-box ID, an empty one, or a file longer than a scene can be: not known as one scene
+    assert single_scene_keys([(SCENE, {}), (CLIP, {"stash_ids": [{"endpoint": "e", "stash_id": ""}]})]) == set()
+    assert single_scene_keys([(mk("movie", duration=EXCERPT_MAX_LONG_S + 1), {"stash_ids": STASHDB})]) == set()
+    assert single_scene_keys([(mk("movie", duration=EXCERPT_MAX_LONG_S), {"stash_ids": STASHDB})]) == {"movie"}
 
 
 def test_excerpt_of_a_single_scene_is_deleted_under_both_policies():
@@ -386,13 +375,12 @@ def test_a_clearly_better_excerpt_keeps_every_file():
 
 
 def test_a_long_file_not_known_as_one_scene_still_splits_first():
-    # the single-scene set does not name the long file
+    # no stash-box ID: the single-scene set does not name the long file
     s = suggest([CLIP, SCENE], kind="contained", single_scene=frozenset({"clip"}), longer_copy="keep_longer")
     assert s.flags == ["split_first"] and s.delete == []
-    # over EXCERPT_MAX_LONG_S: a full movie, even one StashDB lists as one scene (owner verdicts 2026-12-07:
-    # 124877, 124883, 124887, 124888, long files of 4644 to 11406 s, split first)
+    # over EXCERPT_MAX_LONG_S with an ID: StashDB sometimes lists a whole movie as one scene
     movie = dataclasses.replace(SCENE, duration=EXCERPT_MAX_LONG_S + 60)
-    keys = single_scene_keys([movie])
+    keys = single_scene_keys([(movie, {"stash_ids": STASHDB})])
     s = suggest([CLIP, movie], kind="contained", single_scene=keys, longer_copy="keep_longer")
     assert s.flags == ["split_first"] and s.delete == []
 
@@ -402,9 +390,9 @@ def test_a_movie_listed_as_one_scene_is_not_a_single_scene():
     # scene ran from 3700 s (124554) to 5370 s (124626), and 4988 s Mother-Son Secrets 2 (117545) would have swallowed
     # its own scene "Jodi is Stuck in the Tub Drain!"
     assert EXCERPT_MAX_LONG_S < 3700
-    assert single_scene_keys([mk("scene", duration=3417.0)]) == {"scene"}
+    assert single_scene_keys([(mk("scene", duration=3417.0), {"stash_ids": STASHDB})]) == {"scene"}
     for movie_s in (3700.0, 4988.0, 5370.0):
-        assert single_scene_keys([mk("movie", duration=movie_s)]) == set()
+        assert single_scene_keys([(mk("movie", duration=movie_s), {"stash_ids": STASHDB})]) == set()
 
 
 def test_a_split_cut_is_never_an_excerpt():
@@ -581,3 +569,14 @@ def test_custom_patterns():
     bare = UpscaleRules(policy="keep_both", patterns=())
     f = FileFeatures.from_stash_file(_file("/lib/upscaled/x_upscaled.mp4"), upscale=bare)
     assert not f.upscale_name and not f.upscale_path
+
+
+def test_a_long_file_without_a_stash_id_is_never_an_excerpt_source():
+    # job 536 (2026-12-07): Anal Vision 26 (3590 s, 124713) and Black Teen Punishment #2 Part 1 (3526 s, two scenes
+    # inside, 117539/124707) are movies under the cap with no stash-box ID; they split first
+    for long_s, short_s in ((3590.0, 1168.0), (3526.0, 1575.0)):
+        movie, scene_ = mk("movie", duration=long_s), mk("scene", duration=short_s)
+        keys = single_scene_keys([(movie, {"stash_ids": []}), (scene_, {"stash_ids": STASHDB})])
+        assert keys == {"scene"}
+        s = suggest([scene_, movie], kind="contained", single_scene=keys, longer_copy="keep_longer")
+        assert s.flags == ["split_first"] and s.delete == []

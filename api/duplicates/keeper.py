@@ -288,21 +288,29 @@ LONGER_COPY_POLICIES = ("keep_both", "keep_longer")
 DEFAULT_LONGER_COPY = "keep_both"
 LONGER_DETAIL_RATIO = 2.0   # 124846: 432p wmv2 vs 352p h264 is 1.51x, and the owner keeps the longer
 
-# A long file up to this length is one scene, not an unsplit multi-scene file, so a shorter file inside it is an
-# excerpt or a shorter cut of it (card 124869: a 310 s clip of a 2886 s scene). Job 532 (2026-12-05) at 90 minutes
-# made 38 excerpt cards: the longest real scenes ran 3417 s, while 13 long files were movies of 3700 to 5370 s whose
-# scenes would have merged into the movie and been deleted. A stash-box ID on the long scene was required until the
-# owner's verdicts of 2026-12-07: every long file up to 3417 s held one scene (124879, 124881, 124885 have no ID;
-# 124696/124697 are feature cuts whose shorter "sex only" cut drops a transition), every one from 4644 s was a full
-# movie to split first (124877, 124883, 124887, 124888).
+# A long file whose scene has a stash-box ID is one known scene, not an unsplit multi-scene file, so a shorter file
+# inside it is an excerpt (card 124869: a 310 s clip of a 2886 s scene). StashDB sometimes lists a whole movie as one
+# "scene", so the file must also be no longer than this. Job 532 (2026-12-05) at 90 minutes made 38 excerpt cards:
+# the longest real scenes ran 3417 s, while 13 long files were movies of 3700 to 5370 s whose scenes would have merged
+# into the movie and been deleted.
+# The stash-box ID is required: job 536 (2026-12-07) ran without it and made 22 excerpt cards whose long files had
+# none, among them full movies just under the cap (Anal Vision 26, 3590 s, 124713; Black Teen Punishment #2 Part 1,
+# 3526 s, holding two scenes, 117539/124707), a compilation (BBC Destruction Mix, 117538), a file holding another
+# performer's scene (117467) and short files only 60% inside the long one (124568, 124602, 124688).
 EXCERPT_MAX_LONG_S = 3600.0
 # A shorter file in a stash-curator split group was cut on purpose, so it is never an excerpt (cards 124626, 124682)
 SPLIT_CUT_GROUP = "[curator] Split Cuts"
 
 
-def single_scene_keys(files: Iterable[FileFeatures]) -> frozenset[str]:
-    """Keys of the files short enough to hold one scene: ``suggest``'s ``single_scene``."""
-    return frozenset(f.key for f in files if 0 < f.duration <= EXCERPT_MAX_LONG_S)
+def known_single_scene(scene: dict, duration: float) -> bool:
+    """Whether a file of this Stash scene (review shape, with ``stash_ids``) is one known scene."""
+    has_id = any(s.get("stash_id") for s in scene.get("stash_ids") or [])
+    return has_id and 0 < duration <= EXCERPT_MAX_LONG_S
+
+
+def single_scene_keys(files: Iterable[tuple[FileFeatures, dict]]) -> frozenset[str]:
+    """Keys of the (file, its scene) pairs whose file is one known scene: ``suggest``'s ``single_scene``."""
+    return frozenset(f.key for f, scene in files if known_single_scene(scene, f.duration))
 
 
 def is_split_cut(scene: dict) -> bool:
@@ -335,7 +343,7 @@ def suggest(
 ) -> KeeperSuggestion:
     """Which files of a duplicate set to keep. Sorted by key first, so the card order never matters.
 
-    ``single_scene`` holds the keys of files short enough to be one scene (``single_scene_keys``): a contained set whose
+    ``single_scene`` holds the keys of files known to be one scene (``single_scene_keys``): a contained set whose
     long file is one of them deletes its shorter files as excerpts instead of waiting for a split, unless one of the
     shorter files is in ``split_cuts`` (``split_cut_keys``)."""
     fs = sorted(files, key=lambda f: f.key)
@@ -358,7 +366,7 @@ def suggest(
         return KeeperSuggestion([f.key for f in keep], [f.key for f in fs if f.key not in kept], reason, flags)
 
     def _excerpt(long_: FileFeatures, shorts: list[FileFeatures]) -> KeeperSuggestion:
-        """The long file is one scene: every shorter file is an excerpt of it and goes, unless the best one is
+        """The long file is one known scene: every shorter file is an excerpt of it and goes, unless the best one is
         clearly better (twice the detail under keep_longer, the plain rules under keep_both); then nothing goes."""
         pool = [f for f in shorts if not failed(f)]
         if pool:
