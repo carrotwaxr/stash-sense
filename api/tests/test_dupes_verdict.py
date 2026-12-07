@@ -225,3 +225,51 @@ def test_matching_frames_are_strong_picture_evidence():
     assert verdict(PairEvidence(ber=0.25, frame_dist=[1, 6, 1, 1])) == "SAME"
     assert pair_class(PairEvidence(ber=0.25, frame_dist=[1, 6, 1, 1]), A, B) == "duplicate"
     assert verdict(PairEvidence(ber=0.25, frame_dist=[1, 6])) == "REVIEW"
+
+
+# ---------------- both files in the content index, no shared audio found ----------------
+
+def test_grey_head_audio_without_an_index_match_is_different():
+    # cards 115058-115064 (Gangland #33 Sc01 vs Sc02, Gangbang Girl 9 Sc03 vs Sc02 ...): one DVD's scenes, head BER
+    # 0.22-0.30 from a shared music bed, no picture evidence; the index compared their whole audio and found nothing
+    for ber in (0.22, 0.257, 0.297):
+        assert pair_class(PairEvidence(ber=ber, indexed=True), A, B) == "different"
+        # without knowing both files were indexed it stays a review
+        assert pair_class(PairEvidence(ber=ber), A, B) == "review"
+        assert pair_class(PairEvidence(ber=ber, indexed=False), A, B) == "review"
+    # seam keyframes over no real window are no picture evidence (115058: 1 keyframe, window 0.002)
+    ev = PairEvidence(ber=0.257, keyframe_fraction=1.0, keyframe_matched=1, keyframe_window=0.002, indexed=True)
+    assert pair_class(ev, A, B) == "different"
+
+
+def test_strong_head_audio_with_disagreeing_keyframes_and_no_index_match_is_different():
+    # card 114799 (Gangbang Auditions #3 Sc01 vs Sc03, accepted 2026-12-04 and Sc01's file deleted): a shared DVD intro
+    # gave head BER 0.151, while the keyframes over 94% of the shorter file matched 1 of ~111
+    ev = PairEvidence(ber=0.151, keyframe_fraction=0.009, keyframe_matched=1, keyframe_window=0.936,
+                      keyframe_comparable=111, indexed=True)
+    assert pair_class(ev, A, B) == "different"
+    # the old evidence without the comparable count still reads it from matched / fraction
+    ev.keyframe_comparable = None
+    assert pair_class(ev, A, B) == "different"
+    # not indexed: the head audio still decides
+    assert pair_class(PairEvidence(ber=0.151, keyframe_fraction=0.009, keyframe_matched=1, keyframe_window=0.936,
+                                   keyframe_comparable=111), A, B) == "duplicate"
+
+
+def test_an_index_miss_does_not_overrule_the_picture_or_thin_keyframes():
+    # strong audio, no keyframes to compare: a copy whose audio the index missed stays a duplicate
+    assert pair_class(PairEvidence(ber=0.03, indexed=True), A, B) == "duplicate"
+    # too few comparable keyframes to disagree
+    assert pair_class(PairEvidence(ber=0.1, keyframe_fraction=0.0, keyframe_matched=0, keyframe_window=1.0,
+                                   keyframe_comparable=8, indexed=True), A, B) == "duplicate"
+    # the keyframes line up only briefly
+    assert pair_class(PairEvidence(ber=0.1, keyframe_fraction=0.01, keyframe_matched=1, keyframe_window=0.3,
+                                   keyframe_comparable=100, indexed=True), A, B) == "duplicate"
+    # any picture match keeps the old class
+    assert pair_class(PairEvidence(ber=0.25, sprite=WEAK, indexed=True), A, B) == "duplicate"
+    assert pair_class(PairEvidence(ber=0.25, frame_dist=[6, 8, 9, 7], indexed=True), A, B) == "duplicate"
+    assert pair_class(PairEvidence(ber=0.1, keyframe_fraction=0.4, keyframe_matched=40, keyframe_window=1.0,
+                                   keyframe_comparable=100, indexed=True), A, B) == "duplicate"
+    # an index overlap is the index speaking: its class stands
+    ov = {"kind": "duplicate", "cover_a": 0.99, "cover_b": 0.99}
+    assert pair_class(PairEvidence(ber=0.25, overlap=ov, indexed=True), A, B) == "duplicate"

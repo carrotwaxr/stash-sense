@@ -30,7 +30,7 @@ from typing import Optional
 import curation_settings
 import media_library
 from analyzers.base import AnalysisResult, BaseAnalyzer
-from content_fingerprint import VIDEO_ALGO, VIDEO_ALGO_VERSION, video
+from content_fingerprint import AUDIO_ALGO, AUDIO_ALGO_VERSION, VIDEO_ALGO, VIDEO_ALGO_VERSION, video
 from content_fingerprint.store import ContentFpStore
 from duplicates import audio, frames, health, keeper, sprites
 from duplicates.candidates import Candidate, generate
@@ -194,6 +194,21 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
 
         return await asyncio.to_thread(work)
 
+    async def _indexed(self, fa: _File, fb: _File) -> Optional[bool]:
+        """Whether the content index has both files' whole audio matched, so a pair it reports no overlap for shares
+        none; None without a store."""
+        if self._store is None:
+            return None
+        if not fa.content or not fb.content:
+            return False
+        store = self._store
+
+        def work():
+            ids = [_content_id(store, fa.content), _content_id(store, fb.content)]
+            return all(i is not None and store.audio_matched(i, AUDIO_ALGO, AUDIO_ALGO_VERSION) for i in ids)
+
+        return await asyncio.to_thread(work)
+
     async def _signature(self, scene_id: str) -> Optional[dict]:
         """The scene's sprite signature, fetched on first use; None when it has no usable sprite sheet."""
         if scene_id not in self._sigs:
@@ -239,9 +254,10 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
             kf = await self._keyframes(fa, fb)
             if kf:
                 ev.keyframe_fraction, ev.keyframe_offset_s = kf["fraction"], kf["offset_s"]
-                ev.keyframe_matched = kf["matched"]
+                ev.keyframe_matched, ev.keyframe_comparable = kf["matched"], kf.get("comparable")
                 ev.keyframe_window = keyframe_window(fa.stash.get("duration"), fb.stash.get("duration"),
                                                      kf["offset_s"])
+            ev.indexed = await self._indexed(fa, fb)
         # the picture can only change the class when the audio is missing or not strong, and the keyframes aren't
         audio_settles = ev.ber is not None and ev.ber < AUDIO_STRONG
         kf_fraction = keyframes(ev)
@@ -353,7 +369,7 @@ class SceneDuplicatesAnalyzer(BaseAnalyzer):
 
         kind = "contained" if item.cls == "contained" else "duplicate"
         by_id = {str(s["id"]): s for s in scenes}
-        single = keeper.single_scene_keys((feat, by_id[f.scene_id]) for f, feat in files)
+        single = keeper.single_scene_keys(feat for _, feat in files)
         cuts = keeper.split_cut_keys((feat, by_id[f.scene_id]) for f, feat in files)
         codecs = set(excl.settings.disfavored_video_codecs)
         containers = set(excl.settings.disfavored_containers)

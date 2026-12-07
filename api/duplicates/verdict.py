@@ -29,6 +29,8 @@ KEYFRAME_WEAK = 0.05     # counts like weak sprites
 # 218 metadata-sourced language_variant cards). Keyframes count only over a real overlap.
 KEYFRAME_MIN_WINDOW = 0.5    # the offset must line up at least this much of the shorter file
 KEYFRAME_MIN_MATCHED = 3
+# Keyframes that disagree: this many comparable over a real window, almost none matching (114799: 1 of ~111).
+KEYFRAME_MIN_COMPARABLE = 20
 
 # A partial index overlap (see _partial_class); vetted against the 180 partial pairs of 2026-11-20.
 RECUT_COVER = 0.6            # both files at least this much shared: one scene
@@ -58,6 +60,8 @@ class PairEvidence:
     keyframe_window: float | None = None         # share of the shorter file the offset lines up with the other
     overlap: dict | None = None                  # classify() output when the index has it
     frame_dist: list[int] | None = None          # dHash distances at aligned points (duplicates.frames)
+    keyframe_comparable: int | None = None       # keyframes the fraction was taken over
+    indexed: bool | None = None                  # both files' whole audio is in the content index and was matched
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -104,6 +108,26 @@ def _picture(ev: PairEvidence) -> str:
     if kf is not None and kf >= KEYFRAME_WEAK:
         return "weak"
     return "none"
+
+
+def _keyframes_disagree(ev: PairEvidence) -> bool:
+    """Enough keyframes compared over a real window, and almost none match: different pictures."""
+    f = ev.keyframe_fraction
+    if f is None or f >= KEYFRAME_WEAK or (ev.keyframe_window or 0.0) < KEYFRAME_MIN_WINDOW:
+        return False
+    comparable = ev.keyframe_comparable
+    if comparable is None and f > 0 and ev.keyframe_matched:
+        comparable = round(ev.keyframe_matched / f)     # evidence from before the count was kept
+    return (comparable or 0) >= KEYFRAME_MIN_COMPARABLE
+
+
+def _index_disagrees(ev: PairEvidence) -> bool:
+    """Both files are in the content index, which compared their whole audio and found nothing shared, and the
+    picture doesn't show a match: a head match is a shared intro or music bed. Cards 115058-115064 (grey head audio
+    between scenes of one DVD) and 114799 (a shared intro at BER 0.151 over keyframes matching 1 of ~111)."""
+    if not ev.indexed or ev.overlap or ev.ber is None or _picture(ev) != "none":
+        return False
+    return ev.ber >= AUDIO_STRONG or _keyframes_disagree(ev)
 
 
 def _no_video_evidence(ev: PairEvidence) -> bool:
@@ -202,6 +226,8 @@ def _class(ev: PairEvidence, scene_a: dict, scene_b: dict) -> str:
         return "mislabel" if metadata_conflict(scene_a, scene_b) else kind
     if kind in ("contained", "different"):
         return kind
+    if _index_disagrees(ev):
+        return "different"
     v = verdict(ev)
     if v == "DIFFERENT":
         return "different"

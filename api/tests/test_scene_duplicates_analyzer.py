@@ -659,3 +659,43 @@ async def test_grey_frames_on_a_contained_pair_make_a_review_card_that_remembers
     assert rec.details["cls"] == "review" and rec.details["review_of"] == "contained"
     assert rec.details["pairs"][0]["review_of"] == "contained"
     assert analyzer.stats["frame_reviews"] == 1
+
+
+# ---------------- the content index found no shared audio ----------------
+
+def _grey_print(world, name, seed, p, noise_seed=9):
+    """``fp(seed)`` with each bit flipped with probability ``p``: a head match at a BER of about ``p``."""
+    rng = np.random.default_rng(noise_seed)
+    flips = (rng.random((400, 32)) < p).astype(np.uint64)
+    mask = (flips << np.arange(32, dtype=np.uint64)).sum(axis=1).astype(np.uint32)
+    store = ContentFpStore(world.path)
+    try:
+        cid = store.upsert_file(f"h-{name}", 1000 + len(name))
+        store.put_audio(cid, AUDIO_ALGO, AUDIO_ALGO_VERSION, {}, "ok", fp(seed) ^ mask)
+    finally:
+        store.close()
+
+
+def _matched(world, *names):
+    store = ContentFpStore(world.path)
+    try:
+        store.mark_queried([store.upsert_file(f"h-{n}", 1000 + len(n)) for n in names], AUDIO_ALGO_VERSION)
+    finally:
+        store.close()
+
+
+async def test_grey_head_audio_is_a_review_until_the_index_has_both_files(stash, db, world, health_calls):
+    # cards 115058-115064: scenes of one DVD over a shared music bed
+    world.scene("a", 1)
+    world.scene("b", None)
+    _grey_print(world, "b", 1, 0.25)
+    await run(stash, db)
+    assert [r.details["cls"] for r in recs(db, "pending")] == ["review"]
+    pair_ev = recs(db, "pending")[0].details["pairs"][0]["evidence"]
+    assert 0.2 <= pair_ev["ber"] < 0.3 and pair_ev["indexed"] is False
+
+    # both files matched in the index, which found no overlap: different scenes, the card goes stale
+    _matched(world, "a", "b")
+    age(db)
+    await run(stash, db)
+    assert recs(db, "pending") == []
