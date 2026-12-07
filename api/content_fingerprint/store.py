@@ -47,6 +47,16 @@ class ContentFpStore:
                         (file_id, algo, algo_version))
         return row is not None and not (retry_failed and row[0] == "failed")
 
+    def audio_matched(self, file_id, algo, algo_version):
+        """True when this file has an ok fingerprint of this version that was looked up in the index: any audio it
+        shares with another such file is in ``overlaps``."""
+        row = self._one(
+            """SELECT 1 FROM audio_fingerprints a
+               JOIN audio_match_state m ON m.file_id = a.file_id AND m.algo_version = a.algo_version
+               WHERE a.file_id = ? AND a.algo = ? AND a.algo_version = ? AND a.status = 'ok'""",
+            (file_id, algo, algo_version))
+        return row is not None
+
     def put_audio(self, file_id, algo, algo_version, params, status, fp=None, error=None, seconds=None):
         """Store a fingerprint result. An ok row is never replaced by a failure."""
         blob = None if fp is None else np.asarray(fp, dtype="<u4").tobytes()
