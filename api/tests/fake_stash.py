@@ -25,6 +25,13 @@ from typing import Optional
 from review.plan import SCENE_FIELDS
 
 
+def _check_stash_ids(values: dict) -> None:
+    """Stash's scene_stash_ids is UNIQUE (scene_id, endpoint): a second ID on one endpoint fails the write."""
+    endpoints = [x["endpoint"] for x in values.get("stash_ids") or []]
+    if len(endpoints) != len(set(endpoints)):
+        raise FakeStashError("GraphQL error: UNIQUE constraint failed: scene_stash_ids.scene_id, scene_stash_ids.endpoint")
+
+
 class FakeStashError(RuntimeError):
     pass
 
@@ -248,6 +255,7 @@ class FakeStash:
                 raise FakeStashError(f"GraphQL error: file {pf} is not associated with scene {scene_id}")
             s["file_ids"].remove(str(pf))
             s["file_ids"].insert(0, str(pf))
+        _check_stash_ids(fields)
         for k, v in fields.items():
             s[k] = copy.deepcopy(v)
         self.writes += 1
@@ -278,6 +286,7 @@ class FakeStash:
         if unknown:
             raise FakeStashError(f"GraphQL error: unknown field(s) {sorted(unknown)} in SceneUpdateInput")
         values.pop("id", None)
+        _check_stash_ids(values)
         pf = values.pop("primary_file_id", None)  # only still present when no file moved
         if pf is not None:
             if str(pf) not in d["file_ids"]:

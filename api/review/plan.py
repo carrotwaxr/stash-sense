@@ -15,7 +15,7 @@ from typing import Any, Optional
 # Scene fields the framework may write, in SceneUpdateInput shape.
 SCENE_FIELDS: frozenset[str] = frozenset({
     "title", "details", "date", "code", "director", "urls", "organized",
-    "rating100", "studio_id", "performer_ids", "tag_ids", "groups", "gallery_ids",
+    "rating100", "studio_id", "performer_ids", "tag_ids", "groups", "gallery_ids", "stash_ids",
 })
 # Id lists Stash treats as sets; compared order-insensitively.
 _SET_FIELDS = frozenset({"performer_ids", "tag_ids", "gallery_ids"})
@@ -38,6 +38,7 @@ def scene_field_values(scene: dict) -> dict[str, Any]:
         "groups": [{"group_id": g["group"]["id"], "scene_index": g.get("scene_index")}
                    for g in scene.get("groups") or []],
         "gallery_ids": [g["id"] for g in scene.get("galleries") or []],
+        "stash_ids": [{"endpoint": x["endpoint"], "stash_id": x["stash_id"]} for x in scene.get("stash_ids") or []],
     }
 
 
@@ -51,6 +52,9 @@ def values_equal(field_name: str, a: Any, b: Any) -> bool:
         return sorted(a or []) == sorted(b or [])
     if field_name == "groups":
         return _group_key(a) == _group_key(b)
+    if field_name == "stash_ids":
+        return sorted((x["endpoint"], x["stash_id"]) for x in a or []) == \
+            sorted((x["endpoint"], x["stash_id"]) for x in b or [])
     return a == b
 
 
