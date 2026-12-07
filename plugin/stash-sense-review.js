@@ -138,6 +138,7 @@
   function fmtItem(x) {
     if (x && typeof x === 'object') {
       if ('group_id' in x) return `group ${x.group_id}${x.scene_index != null ? ` #${x.scene_index}` : ''}`;
+      if ('stash_id' in x) return `${String(x.endpoint || '').replace(/^https?:\/\//, '').replace(/\/graphql$/, '')} ${x.stash_id}`;
       return JSON.stringify(x);
     }
     return String(x);

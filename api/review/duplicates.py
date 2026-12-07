@@ -165,8 +165,26 @@ def _merge_values(dest: dict, sources: list[dict], carried: set[str]) -> dict:
             if g["group_id"] not in seen and str(g["group_id"]) not in dropped:
                 seen.add(g["group_id"])
                 merged["groups"].append(g)
+    # Stash allows one ID per stash-box endpoint: a source's ID on an endpoint the destination has
+    # already linked stays as that stash-box's scene URL (31 merges dropped 32 IDs before this).
+    endpoints = {x["endpoint"] for x in merged["stash_ids"]}
+    for sv in src_values:
+        for x in sv["stash_ids"]:
+            if x["endpoint"] not in endpoints:
+                endpoints.add(x["endpoint"])
+                merged["stash_ids"].append(x)
+            elif x not in merged["stash_ids"]:
+                url = stashbox_scene_url(x["endpoint"], x["stash_id"])
+                if url not in merged["urls"]:
+                    merged["urls"].append(url)
     merged["organized"] = current["organized"] or any(sv["organized"] for sv in src_values)
     return {k: v for k, v in merged.items() if not values_equal(k, v, current[k])}
+
+
+def stashbox_scene_url(endpoint: str, stash_id: str) -> str:
+    """The stash-box web page of a scene: ``https://stashdb.org/graphql`` + id -> ``https://stashdb.org/scenes/<id>``."""
+    base = endpoint[: -len("/graphql")] if endpoint.endswith("/graphql") else endpoint.rstrip("/")
+    return f"{base}/scenes/{stash_id}"
 
 
 def _identical(f: _File, keepers: list[_File]) -> bool:

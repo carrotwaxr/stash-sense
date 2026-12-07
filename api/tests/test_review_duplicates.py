@@ -196,6 +196,43 @@ async def test_merge_values_union(svc, stash, db):
     assert s["performer_ids"] == ["p1", "p2", "p3"] and s["file_ids"] == [fd]
 
 
+SDB = "https://stashdb.org/graphql"
+TPDB = "https://theporndb.net/graphql"
+
+
+async def test_merge_carries_stash_ids(svc, stash, db):
+    """A source's stash-box IDs survive the merge: an endpoint the destination lacks moves over; a second ID on an
+    endpoint the destination already has can't (Stash allows one per endpoint), so it is kept as a URL."""
+    fd = stash.add_file("/m/d.mp4", GB, oshash="dddd")
+    f1 = stash.add_file("/m/1.mp4", GB, oshash="1111", width=1280, height=720)
+    dest = stash.add_scene(fd, title="Dest", play_count=3, urls=["u1"],
+                           stash_ids=[{"endpoint": SDB, "stash_id": "aaa"}])
+    src = stash.add_scene(f1, title="Source", stash_ids=[{"endpoint": SDB, "stash_id": "bbb"},
+                                                         {"endpoint": TPDB, "stash_id": "ccc"}])
+    rec = rec_for(db, "duplicate", [dest, src])
+
+    m = (await RT.preview(rec, None, stash)).plan.merge
+    assert m.destination == dest
+    assert m.values["stash_ids"] == [{"endpoint": SDB, "stash_id": "aaa"}, {"endpoint": TPDB, "stash_id": "ccc"}]
+    assert m.values["urls"] == ["u1", "https://stashdb.org/scenes/bbb"]
+
+    await accept(svc, rec)
+    s = stash.scenes[dest]
+    assert s["stash_ids"] == m.values["stash_ids"] and s["urls"] == m.values["urls"]
+
+
+async def test_merge_moves_stash_id_to_unlinked_destination(svc, stash, db):
+    fd = stash.add_file("/m/d.mp4", GB, oshash="dddd")
+    f1 = stash.add_file("/m/1.mp4", GB, oshash="1111", width=1280, height=720)
+    dest = stash.add_scene(fd, title="Dest", play_count=3)
+    src = stash.add_scene(f1, title="Source", stash_ids=[{"endpoint": SDB, "stash_id": "bbb"}])
+    rec = rec_for(db, "duplicate", [dest, src])
+
+    await accept(svc, rec)
+    assert stash.scenes[dest]["stash_ids"] == [{"endpoint": SDB, "stash_id": "bbb"}]
+    assert stash.scenes[dest]["urls"] == []
+
+
 async def test_destination_is_history_scene(svc, stash, db):
     s1, s2, fa, fb = pair(stash, a={"width": 1280, "height": 720},
                           sa={"play_count": 2, "rating100": 60}, sb={"title": "no history"})
