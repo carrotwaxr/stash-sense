@@ -8,6 +8,8 @@ import json
 import urllib.request
 from dataclasses import dataclass, field
 
+from audio_only import without_audio_only
+
 
 @dataclass
 class FileRecord:
@@ -53,8 +55,10 @@ def _gql(url, api_key, variables):
 
 
 def from_stash(url, api_key, mapping, group_ids=None, scene_ids=None, per_page=200):
-    """FileRecords for every file of the selected scenes (all scenes when nothing is selected), one per content."""
+    """FileRecords for every file of the selected scenes (every scene with video when nothing is selected), one per content."""
     sf = {"groups": {"value": [str(g) for g in group_ids], "modifier": "INCLUDES"}} if group_ids else None
+    if not scene_ids:  # a scene named by id is fingerprinted whatever it is
+        sf = without_audio_only(sf)
     seen, page = {}, 1
     while True:
         res = _gql(url, api_key, {"f": {"page": page, "per_page": per_page, "sort": "id", "direction": "ASC"},
