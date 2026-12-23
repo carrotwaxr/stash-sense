@@ -14,6 +14,7 @@ import httpx
 from typing import Optional
 
 from rate_limiter import RateLimiter, Priority
+from audio_only import without_audio_only
 
 
 class StashClientUnified:
@@ -414,7 +415,7 @@ class StashClientUnified:
         if exclude_tag_ids:
             scene_filter["tags"] = {"value": exclude_tag_ids, "modifier": "EXCLUDES"}
 
-        data = await self._execute(query, {"scene_filter": scene_filter})
+        data = await self._execute(query, {"scene_filter": without_audio_only(scene_filter)})
         return data["findScenes"]["scenes"]
 
     async def get_scenes_with_sprites(
@@ -459,7 +460,7 @@ class StashClientUnified:
         if updated_after:
             scene_filter["updated_at"] = {"value": updated_after, "modifier": "GREATER_THAN"}
 
-        data = await self._execute(query, {"filter": filter_input, "scene_filter": scene_filter})
+        data = await self._execute(query, {"filter": filter_input, "scene_filter": without_audio_only(scene_filter)})
         return data["findScenes"]["scenes"], data["findScenes"]["count"]
 
     async def update_scene_performers(self, scene_id: str, performer_ids: list[str]) -> None:
@@ -1006,7 +1007,7 @@ class StashClientUnified:
         if updated_after:
             scene_filter["updated_at"] = {"value": updated_after, "modifier": "GREATER_THAN"}
 
-        data = await self._execute(query, {"filter": filter_input, "scene_filter": scene_filter})
+        data = await self._execute(query, {"filter": filter_input, "scene_filter": without_audio_only(scene_filter)})
         return data["findScenes"]["scenes"], data["findScenes"]["count"]
 
     async def get_scenes_with_fingerprints(
@@ -1061,8 +1062,8 @@ class StashClientUnified:
         Returns (scenes, total_count). For the content index (#129).
         """
         query = """
-        query SceneFiles($filter: FindFilterType) {
-          findScenes(filter: $filter) {
+        query SceneFiles($filter: FindFilterType, $scene_filter: SceneFilterType) {
+          findScenes(filter: $filter, scene_filter: $scene_filter) {
             count
             scenes {
               id
@@ -1072,9 +1073,10 @@ class StashClientUnified:
           }
         }
         """
-        data = await self._execute(
-            query, {"filter": {"page": page, "per_page": per_page, "sort": "id", "direction": "ASC"}}
-        )
+        data = await self._execute(query, {
+            "filter": {"page": page, "per_page": per_page, "sort": "id", "direction": "ASC"},
+            "scene_filter": without_audio_only(),
+        })
         return data["findScenes"]["scenes"], data["findScenes"]["count"]
 
     async def get_scenes_for_duplicates(self, page: int, per_page: int = 500) -> tuple[list[dict], int]:
@@ -1083,8 +1085,8 @@ class StashClientUnified:
         Returns (scenes, total_count).
         """
         query = """
-        query ScenesForDuplicates($filter: FindFilterType) {
-          findScenes(filter: $filter) {
+        query ScenesForDuplicates($filter: FindFilterType, $scene_filter: SceneFilterType) {
+          findScenes(filter: $filter, scene_filter: $scene_filter) {
             count
             scenes {
               id
@@ -1099,9 +1101,10 @@ class StashClientUnified:
           }
         }
         """
-        data = await self._execute(
-            query, {"filter": {"page": page, "per_page": per_page, "sort": "id", "direction": "ASC"}}
-        )
+        data = await self._execute(query, {
+            "filter": {"page": page, "per_page": per_page, "sort": "id", "direction": "ASC"},
+            "scene_filter": without_audio_only(),
+        })
         return data["findScenes"]["scenes"], data["findScenes"]["count"]
 
     async def get_scenes_with_files(self, page: int, per_page: int = 500,
@@ -1132,7 +1135,7 @@ class StashClientUnified:
             scene_filter["duration"] = {"value": int(min_duration), "modifier": "GREATER_THAN"}
         data = await self._execute(query, {
             "filter": {"page": page, "per_page": per_page, "sort": "id", "direction": "ASC"},
-            "scene_filter": scene_filter,
+            "scene_filter": without_audio_only(scene_filter),
         })
         return data["findScenes"]["scenes"], data["findScenes"]["count"]
 
