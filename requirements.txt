@@ -25,7 +25,7 @@ httpx>=0.25.0,<1
 
 # Image processing
 pillow>=13.0.0,<14
-numpy>=1.24,<2
+numpy>=1.24,<3
 opencv-python-headless>=4.8.0,<5
 
 # Utilities
