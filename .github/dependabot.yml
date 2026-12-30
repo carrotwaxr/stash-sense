@@ -1,0 +1,42 @@
+version: 2
+updates:
+  # Major versions are upgraded by hand, one at a time. This holds back version
+  # updates only; security updates still arrive for any version.
+  # The CUDA base image is not listed: it moves together with onnxruntime-gpu.
+  - package-ecosystem: pip
+    directories:
+      - /
+      - /api
+    schedule:
+      interval: monthly
+    # The requirements are ranges: only a release outside one needs a PR
+    versioning-strategy: increase-if-necessary
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # 1.27 and later need CUDA 13; the image is CUDA 12.6
+      - dependency-name: onnxruntime-gpu
+        versions: [">=1.27"]
+      # 1.46 breaks fastapi's telemetry layer (see requirements.docker.txt)
+      - dependency-name: opentelemetry-api
+        versions: [">=1.46"]
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      python:
+        patterns: ["*"]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
