@@ -9,11 +9,12 @@ updates:
       - /api
     schedule:
       interval: monthly
-    # The requirements are ranges: only a release outside one needs a PR
+    # Security updates only. The requirements are ranges, so an install already
+    # takes the newest release inside them, and a version update could only lift
+    # a cap (the major-version rule needs a pinned version to work).
+    open-pull-requests-limit: 0
     versioning-strategy: increase-if-necessary
     ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
       # 1.27 and later need CUDA 13; the image is CUDA 12.6
       - dependency-name: onnxruntime-gpu
         versions: [">=1.27"]
@@ -24,8 +25,6 @@ updates:
       prefix: chore
       include: scope
     groups:
-      python:
-        patterns: ["*"]
       python-security:
         applies-to: security-updates
         patterns: ["*"]
